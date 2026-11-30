@@ -169,6 +169,8 @@ describe('editing over a selection that crosses table cells', () => {
 		}],
 		['the selection is deleted', editor => Editor.deleteFragment(editor)],
 		['the selection is deleted backwards', editor => Editor.deleteFragment(editor, { direction: 'backward' })],
+		['Enter is pressed', editor => Editor.insertBreak(editor)],
+		['a soft break is inserted', editor => Editor.insertSoftBreak(editor)],
 		['a soft line break is inserted', editor => editor.onKeyDown({ key: 'Enter', shiftKey: true, preventDefault: () => {} } as never)],
 		['a fragment is pasted', editor => editor.insertFragment([paragraph('X'), paragraph('Y')])],
 		['plain text is pasted', editor => {
@@ -216,6 +218,34 @@ describe('editing over a selection that crosses table cells', () => {
 
 		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['X', 'Y'])
 		expect(cellTexts(editor)).toEqual([['XY', 'b0'], ['a1', 'b1']])
+	})
+
+	test('should leave the table as it is when text is inserted at a range across cells', () => {
+		const editor = editorWithTable(table(row('a0', 'b0'), row('a1', 'b1')))
+		// Slate inserts text only while the editor has a selection, wherever it is.
+		Transforms.select(editor, Editor.start(editor, [0, 0, 0]))
+
+		editor.insertText('X', { at: { anchor: { path: [0, 0, 0, 0], offset: 1 }, focus: { path: [0, 1, 1, 0], offset: 1 } } })
+
+		expect(editor.children[0]).toEqual(table(row('a0', 'b0'), row('a1', 'b1')))
+	})
+
+	test('should insert a block at the end of a selection across cells without deleting it', () => {
+		const insertBlock = (selection: Range): Editor => {
+			const editor = buildEditor()
+			editor.registerElement({ type: 'callout', canContainAnyBlocks: true, render: noopRender as never })
+			referenceOverrides(editor)
+			editor.children = [paragraph('before'), table(row('a0', 'b0'), row('a1', 'b1')), paragraph('after')]
+			Editor.normalize(editor, { force: true })
+			Transforms.select(editor, selection)
+			editor.insertNode({ type: 'callout', referenceId: 'callout-reference', children: [{ text: '' }] })
+			return editor
+		}
+		const end = { path: [1, 1, 0, 0], offset: 1 }
+
+		const acrossCells = insertBlock({ anchor: { path: [0, 0], offset: 1 }, focus: end })
+
+		expect(acrossCells.children).toEqual(insertBlock({ anchor: end, focus: end }).children)
 	})
 
 	test('should replace only the cell when a character is typed over a triple-clicked cell', () => {

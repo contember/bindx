@@ -17,10 +17,10 @@ export const prepareElementForInsertion = (editor: Editor, isReference: boolean)
 
 	if (SlateRange.isRange(targetLocation)) {
 		if (SlateRange.isExpanded(targetLocation)) {
-			const [, end] = SlateRange.edges(targetLocation)
-			const pointRef = Editor.pointRef(editor, end)
-			Transforms.delete(editor, { at: targetLocation })
-			targetLocation = pointRef.unref()!
+			// Through the editor method, so a deletion its plugins refuse (across table cells) is skipped
+			// and the element goes to the end of the selection instead.
+			Editor.deleteFragment(editor)
+			targetLocation = editor.selection ? SlateRange.end(editor.selection) : SlateRange.end(targetLocation)
 		} else {
 			targetLocation = targetLocation.focus
 		}

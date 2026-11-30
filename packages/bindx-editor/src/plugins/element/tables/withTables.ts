@@ -19,6 +19,7 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		deleteBackward,
 		deleteFragment,
 		insertBreak,
+		insertSoftBreak,
 		insertFragment,
 		insertText,
 		insertTextData,
@@ -57,6 +58,9 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 
 	Object.assign<Editor, Partial<Editor>>(editor, {
 		insertBreak: () => {
+			if (!prepareSelectionForEdit()) {
+				return
+			}
 			const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
 			if (closestBlockEntry && isTableCellElement(closestBlockEntry[0])) {
 				const selection = editor.selection
@@ -99,8 +103,17 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 				insertFragment(flattenTableElements(editor, fragment), options)
 			})
 		},
+		insertSoftBreak: () => {
+			if (prepareSelectionForEdit()) {
+				insertSoftBreak()
+			}
+		},
 		insertText: (text, options) => {
-			if (options?.at || prepareSelectionForEdit()) {
+			const at = options?.at
+			if (at && SlateRange.isRange(at) && SlateRange.isExpanded(at) && isRangeAcrossTableCells(editor, Editor.unhangRange(editor, at))) {
+				return
+			}
+			if (at || prepareSelectionForEdit()) {
 				insertText(text, options)
 			}
 		},
