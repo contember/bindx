@@ -1,4 +1,4 @@
-import { Editor as SlateEditor, Element, Element as SlateElement, Node, Transforms } from 'slate'
+import { Editor as SlateEditor, Element, Element as SlateElement, Node, Path, Text, Transforms } from 'slate'
 import { BindxEditor } from '../../../editor/index.js'
 import { tableRowElementType } from './TableRowElement.js'
 import { EditorElementPlugin, ElementRenderer } from '../../../types/index.js'
@@ -19,6 +19,20 @@ export const createEmptyTableCellElement = () => ({
 	children: [{ text: '' }],
 })
 
+// A cell stores a lone paragraph as bare inlines, which makes the cell itself the lowest block, so a split
+// there splits the cell. Wrapping the inlines in a default element first keeps the split inside the cell.
+// The cell normalizer unwraps the element again, so callers wrap and split in one normalization pass.
+export const wrapTableCellInlines = (editor: SlateEditor, cellPath: Path): void => {
+	const cell = Node.get(editor, cellPath)
+	if (!SlateElement.isElement(cell) || !SlateEditor.hasInlines(editor, cell)) {
+		return
+	}
+	Transforms.wrapNodes(editor, editor.createDefaultElement([]), {
+		at: SlateEditor.range(editor, cellPath),
+		match: node => Text.isText(node) || (SlateElement.isElement(node) && editor.isInline(node)),
+	})
+}
+
 
 export const tableCellElementPlugin = ({ render }: {render: ElementRenderer<TableCellElement>}): EditorElementPlugin<TableCellElement> => ({
 	type: tableCellElementType,
@@ -30,6 +44,8 @@ export const tableCellElementPlugin = ({ render }: {render: ElementRenderer<Tabl
 				Transforms.unwrapNodes(editor, {
 					at: [...path, 0],
 				})
+				// The default normalization would see the stale block child and remove the unwrapped inlines.
+				return preventDefault()
 			}
 		}
 		if (!BindxEditor.hasParentOfType(editor, [element, path], tableRowElementType)) {

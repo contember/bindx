@@ -1,0 +1,158 @@
+// Regression test for https://github.com/contember/bindx/issues/193
+import { describe, expect, test } from 'bun:test'
+import { Editor, Node as SlateNode, Transforms } from 'slate'
+import {
+	createEditorWithEssentials,
+	paragraphElementType,
+	tableCellElementType,
+	tableElementType,
+	tableRowElementType,
+	withParagraphs,
+	withTables,
+	type TableCellElement,
+	type TableElement,
+	type TableRowElement,
+} from '@contember/bindx-editor'
+import type { ReactNode } from 'react'
+
+// Renderers are irrelevant for editor-level transform tests; provide trivial stubs.
+const noopRender = (props: { children: ReactNode }): ReactNode => props.children as ReactNode
+
+const buildEditor = (): Editor => {
+	const editor = createEditorWithEssentials({ defaultElementType: paragraphElementType })
+	const plugins = [
+		withParagraphs({ render: noopRender as never }),
+		withTables({ renderTable: noopRender as never, renderTableRow: noopRender as never, renderTableCell: noopRender as never }),
+	]
+	for (const plugin of plugins) {
+		;(plugin as (e: Editor) => Editor)(editor)
+	}
+	return editor
+}
+
+const cell = (text: string): TableCellElement => ({ type: tableCellElementType, children: [{ text }] })
+const row = (...texts: string[]): TableRowElement => ({ type: tableRowElementType, children: texts.map(cell) })
+const table = (...rows: TableRowElement[]): TableElement => ({ type: tableElementType, children: rows })
+const paragraph = (text: string) => ({ type: paragraphElementType, children: [{ text }] })
+
+const editorWithTable = (tableElement: TableElement): Editor => {
+	const editor = buildEditor()
+	editor.children = [tableElement]
+	Editor.normalize(editor, { force: true })
+	return editor
+}
+
+// The text of each block of the cell at the given path.
+const cellBlockTexts = (editor: Editor, cellPath: number[]): string[] =>
+	Array.from(SlateNode.children(editor, cellPath), ([child]) => SlateNode.string(child))
+
+// The text of every cell, row by row.
+const cellTexts = (editor: Editor): string[][] =>
+	(editor.children[0] as { children: { children: unknown[] }[] }).children.map(tableRow =>
+		tableRow.children.map(tableCell => SlateNode.string(tableCell as SlateNode)))
+
+describe('pasting into a table cell', () => {
+	test('should keep every cell of the row when two paragraphs are pasted into a cell', () => {
+		const editor = buildEditor()
+		editor.children = [{ type: tableElementType, children: [row('r0c0', 'r0c1'), row('r1c0', 'r1c1')] } as never]
+		Editor.normalize(editor, { force: true })
+		// The caret at the end of the first cell, which bindx stores as bare inlines (no paragraph).
+		Transforms.select(editor, Editor.end(editor, [0, 0, 0]))
+
+		// What a paste of two paragraphs from Word or a web page ends up calling.
+		editor.insertFragment([
+			{ type: paragraphElementType, children: [{ text: 'X' }] },
+			{ type: paragraphElementType, children: [{ text: 'Y' }] },
+		] as never)
+
+		// Expected: the pasted paragraphs land in the first cell, and the second cell keeps its text.
+		expect(cellTexts(editor)).toEqual([['r0c0XY', 'r0c1'], ['r1c0', 'r1c1']])
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['r0c0X', 'Y'])
+	})
+
+	test('should split the cell text around blocks pasted in the middle of it', () => {
+		const editor = editorWithTable(table(row('r0c0', 'r0c1'), row('r1c0', 'r1c1')))
+		Transforms.select(editor, { path: [0, 0, 0, 0], offset: 2 })
+
+		editor.insertFragment([paragraph('X'), paragraph('M'), paragraph('Y')])
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['r0X', 'M', 'Yc0'])
+		expect(cellTexts(editor)).toEqual([['r0XMYc0', 'r0c1'], ['r1c0', 'r1c1']])
+	})
+
+	test('should split the paragraph, not the cell, when the cell holds paragraphs', () => {
+		const multiParagraphCell: TableCellElement = { type: tableCellElementType, children: [paragraph('a'), paragraph('b')] }
+		const editor = editorWithTable(table({ type: tableRowElementType, children: [multiParagraphCell, cell('r0c1')] }, row('r1c0', 'r1c1')))
+		Transforms.select(editor, Editor.end(editor, [0, 0, 0, 0]))
+
+		editor.insertFragment([paragraph('X'), paragraph('Y')])
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['aX', 'Y', 'b'])
+		expect(cellTexts(editor)).toEqual([['aXYb', 'r0c1'], ['r1c0', 'r1c1']])
+	})
+
+	test('should keep the cell when several lines of plain text are pasted into it', () => {
+		const editor = editorWithTable(table(row('r0c0', 'r0c1'), row('r1c0', 'r1c1')))
+		Transforms.select(editor, Editor.end(editor, [0, 0, 0]))
+		const data = new DataTransfer()
+		data.setData('text/plain', 'X\nY')
+
+		editor.insertTextData(data)
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['r0c0X', 'Y'])
+		expect(cellTexts(editor)).toEqual([['r0c0XY', 'r0c1'], ['r1c0', 'r1c1']])
+	})
+
+	test('should paste a table into a cell as one block per pasted cell', () => {
+		const editor = editorWithTable(table(row('r0c0', 'r0c1'), row('r1c0', 'r1c1')))
+		Transforms.select(editor, Editor.end(editor, [0, 0, 0]))
+
+		editor.insertFragment([table(row('A', 'B'), row('C', 'D'))])
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['r0c0A', 'B', 'C', 'D'])
+		expect(cellTexts(editor)).toEqual([['r0c0ABCD', 'r0c1'], ['r1c0', 'r1c1']])
+	})
+
+	test('should paste text copied from a cell into another cell as text', () => {
+		const editor = editorWithTable(table(row('r0c0', 'r0c1'), row('r1c0', 'r1c1')))
+		Transforms.select(editor, Editor.end(editor, [0, 0, 0]))
+
+		// Slate copies the ancestors of a selection inside a cell along with its text.
+		editor.insertFragment([table(row('X'))])
+
+		expect(editor.children[0]).toEqual(table(row('r0c0X', 'r0c1'), row('r1c0', 'r1c1')))
+	})
+})
+
+describe('normalizing a table cell', () => {
+	test('should keep the text of a cell left with a single paragraph', () => {
+		const multiParagraphCell: TableCellElement = { type: tableCellElementType, children: [paragraph('a'), paragraph('b')] }
+		const editor = editorWithTable(table({ type: tableRowElementType, children: [multiParagraphCell, cell('r0c1')] }))
+
+		Transforms.removeNodes(editor, { at: [0, 0, 0, 1] })
+
+		expect(editor.children[0]).toEqual(table(row('a', 'r0c1')))
+	})
+})
+
+describe('evening out a ragged table row', () => {
+	test('should merge the excess cells of a row into its last cell', () => {
+		const editor = editorWithTable(table(row('a', 'b'), row('c', 'd', 'e', 'f'), row('g', 'h')))
+
+		expect(cellTexts(editor)).toEqual([['a', 'b'], ['c', 'def'], ['g', 'h']])
+		expect(cellBlockTexts(editor, [0, 1, 1])).toEqual(['d', 'e', 'f'])
+	})
+
+	test('should merge the excess cells of the first row into its first cell', () => {
+		const editor = editorWithTable(table(row('x', 'a', 'b'), row('c', 'd'), row('g', 'h')))
+
+		expect(cellTexts(editor)).toEqual([['xa', 'b'], ['c', 'd'], ['g', 'h']])
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['x', 'a'])
+	})
+
+	test('should drop an empty excess cell without adding a block', () => {
+		const editor = editorWithTable(table(row('a', 'b'), row('c', 'd', ''), row('g', 'h')))
+
+		expect(editor.children[0]).toEqual(table(row('a', 'b'), row('c', 'd'), row('g', 'h')))
+	})
+})
