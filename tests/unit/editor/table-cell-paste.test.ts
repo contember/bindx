@@ -1,4 +1,4 @@
-// Regression test for <issue-url — filled in after the issue is created>
+// Regression test for https://github.com/contember/bindx/issues/193
 import { describe, expect, test } from 'bun:test'
 import { Editor, Node as SlateNode, Transforms } from 'slate'
 import {
