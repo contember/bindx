@@ -1,8 +1,10 @@
-import { Editor, Element as SlateElement, Location, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Transforms } from 'slate'
+import { Editor, Element as SlateElement, Location, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
 import { BindxEditor } from '../../../editor/index.js'
 import { isElementWithReference } from '../elements/ElementWithReference.js'
 
-export const prepareElementForInsertion = (editor: Editor, isReference: boolean): SlatePath => {
+// Returns the path to insert an element at: next to the inlines at the selection for an inline element,
+// between blocks for a block element.
+export const prepareElementForInsertion = (editor: Editor, isInline: boolean): SlatePath => {
 	const selection = editor.selection
 
 	let targetLocation: Location
@@ -26,9 +28,9 @@ export const prepareElementForInsertion = (editor: Editor, isReference: boolean)
 		}
 	}
 
-	const targetPoint = targetLocation as Point
+	let targetPoint = targetLocation as Point
 
-	if (!isReference) {
+	if (isInline) {
 		if (targetPoint.offset === 0) {
 			return targetPoint.path
 		}
@@ -38,17 +40,26 @@ export const prepareElementForInsertion = (editor: Editor, isReference: boolean)
 		return SlatePath.next(targetPoint.path)
 	}
 
-	const closestBlock = BindxEditor.closestBlockEntry(editor, {
+	let closestBlock = BindxEditor.closestBlockEntry(editor, {
 		at: targetPoint,
 	})
+	if (closestBlock && editor.canContainAnyBlocks(closestBlock[0])) {
+		// A block container holding bare inlines (a table cell with one paragraph) would lose them next to a block,
+		// so they are wrapped in a default element first and the block goes next to that.
+		const targetPointRef = Editor.pointRef(editor, targetPoint)
+		Transforms.wrapNodes(editor, editor.createDefaultElement([]), {
+			at: Editor.range(editor, closestBlock[1]),
+			match: node => Text.isText(node) || (SlateElement.isElement(node) && editor.isInline(node)),
+		})
+		targetPoint = targetPointRef.unref() ?? targetPoint
+		closestBlock = BindxEditor.closestBlockEntry(editor, {
+			at: targetPoint,
+		})
+	}
 	if (!closestBlock) {
 		return targetPoint.path
 	}
 	const [closestBlockElement, closestBlockPath] = closestBlock as NodeEntry<SlateElement>
-
-	if (editor.canContainAnyBlocks(closestBlockElement)) {
-		return targetPoint.path
-	}
 
 	if (isElementWithReference(closestBlockElement)) {
 		const newPath = SlatePath.next(closestBlockPath)

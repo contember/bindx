@@ -1,4 +1,5 @@
 import { Editor, Element, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
+import { ReactEditor } from 'slate-react'
 import { BindxEditor } from '../../../editor/index.js'
 import { isRangeAcrossTableCells, isTableCellElement, TableCellElement, tableCellElementPlugin, wrapTableCellInlines } from './TableCellElement.js'
 import { flattenTableElements } from './flattenTableElements.js'
@@ -15,6 +16,7 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 	renderTableRow: ElementRenderer<TableRowElement>
 }) => <E extends Editor>(editor: E): E => {
 	const {
+		delete: deleteRange,
 		deleteForward,
 		deleteBackward,
 		deleteFragment,
@@ -23,6 +25,7 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		insertFragment,
 		insertText,
 		insertTextData,
+		onCompositionStart,
 		onKeyDown,
 	} = editor
 
@@ -31,6 +34,9 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		const selection = editor.selection
 		return selection ? Editor.above(editor, { at: selection, match: isTableCellElement })?.[1] : undefined
 	}
+
+	const isExpandedAcrossTableCells = (range: SlateRange): boolean =>
+		SlateRange.isExpanded(range) && isRangeAcrossTableCells(editor, Editor.unhangRange(editor, range))
 
 	// Deleting a range across cells merges and drops cells, shifting the rest, so every edit that deletes the
 	// selection (typing, deleting, pasting) is refused over it. A range hanging into the next cell (a triple-click)
@@ -60,6 +66,10 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		insertBreak: () => {
 			if (!prepareSelectionForEdit()) {
 				return
+			}
+			// The split below keeps the selected text, so a selection inside a cell is deleted first, as slate does elsewhere.
+			if (editor.selection && SlateRange.isExpanded(editor.selection) && selectedTableCellPath()) {
+				Editor.deleteFragment(editor)
 			}
 			const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
 			if (closestBlockEntry && isTableCellElement(closestBlockEntry[0])) {
@@ -110,7 +120,7 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		},
 		insertText: (text, options) => {
 			const at = options?.at
-			if (at && SlateRange.isRange(at) && SlateRange.isExpanded(at) && isRangeAcrossTableCells(editor, Editor.unhangRange(editor, at))) {
+			if (at && SlateRange.isRange(at) && isExpandedAcrossTableCells(at)) {
 				return
 			}
 			if (at || prepareSelectionForEdit()) {
@@ -164,6 +174,31 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			if (prepareSelectionForEdit()) {
 				deleteFragment(options)
 			}
+		},
+		// slate-react's drop handler deletes the dragged range through Transforms.delete, not deleteFragment.
+		delete: options => {
+			const at = options?.at ?? editor.selection
+			if (at && SlateRange.isRange(at) && SlateRange.isExpanded(at)) {
+				// Slate deletes a hanging range as it is and unhangs any other.
+				const range = options?.hanging ? at : Editor.unhangRange(editor, at)
+				if (isRangeAcrossTableCells(editor, range)) {
+					return
+				}
+			}
+			deleteRange(options)
+		},
+		// The browser replaces its own selection with the composed text and a composition cannot be cancelled,
+		// so over a range across cells the caret moves to the focus first and the text stays in one cell.
+		onCompositionStart: event => {
+			const selection = editor.selection
+			if (selection && isExpandedAcrossTableCells(selection)) {
+				const caret = { anchor: selection.focus, focus: selection.focus }
+				Transforms.select(editor, caret)
+				const domSelection = ReactEditor.getWindow(editor).getSelection()
+				domSelection?.removeAllRanges()
+				domSelection?.addRange(ReactEditor.toDOMRange(editor, caret))
+			}
+			onCompositionStart(event)
 		},
 		onKeyDown: event => {
 			const selection = editor.selection

@@ -70,8 +70,7 @@ export function useBlockEditorReferences<
 			: [editor.createDefaultElement([{ text: '' }])]
 
 		Editor.withoutNormalizing(editor, () => {
-			// Void blocks (with or without a reference) are placed as standalone top-level blocks.
-			const path = prepareElementForInsertion(editor, hasReference || targetBlock.isVoid)
+			const path = prepareElementForInsertion(editor, false)
 
 			let referenceId: string | undefined
 			if (hasReference) {
