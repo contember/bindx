@@ -14,7 +14,7 @@
 	"scripts": {
 		"build": "bun run build:js && tsc --build",
 		"build:js": "bun build src/index.ts --target=node --format=esm --packages=external --outdir=dist",
-		"typecheck": "tsc --build",
+		"typecheck": "tsrs --build",
 		"test": "bun test tests/",
 		"measure": "bun run scripts/measure.ts"
 	},
@@ -30,7 +30,8 @@
 		"@babel/plugin-transform-react-jsx": "^7.28.0",
 		"@contember/bindx": "workspace:*",
 		"@contember/bindx-react": "workspace:*",
-		"@types/babel__core": "^7.20.5"
+		"@types/babel__core": "^7.20.5",
+		"@types/node": "^25.0.3"
 	},
 	"files": [
 		"dist",

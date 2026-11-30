@@ -11,7 +11,7 @@
 	"scripts": {
 		"build": "bun run build:js && tsc --build",
 		"build:js": "bun build src/cli/cli.ts --target=node --outdir=dist/cli && chmod +x dist/cli/cli.js",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsrs --noEmit"
 	},
 	"files": [
 		"dist",

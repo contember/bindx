@@ -11,7 +11,7 @@ bun install
 # Build all packages
 bun run build
 
-# Type check
+# Type check (tsrs --build); use this, not `npx tsc` or `tsc --build`
 bun run typecheck
 
 # Run all tests (everything except tests/browser, which needs a live playground)
@@ -105,6 +105,7 @@ Tests use Bun's test runner with `@testing-library/react` and `happy-dom` for DO
 - Strict mode enabled with `noUncheckedIndexedAccess`
 - Module resolution: `bundler`
 - Project references for packages in `tsconfig.json`
+- `bun run typecheck` runs `tsrs` (oxc's Rust port of the TypeScript checker, pinned in the root `package.json`), a clean check takes about 1 s against 18-28 s for `tsc --build`. It follows TypeScript 7.1 while `build` emits declarations with the pinned `typescript` 5.9; `typecheck` is the gate. TypeScript 7 loads no `@types/*` package unless listed, so `tsconfig.base.json` sets `"types": []` to make tsc 5.9 see the same globals; a project that needs ambient types (Node, Bun) lists them in its own `compilerOptions.types`.
 
 
 ## Architectural Principles
