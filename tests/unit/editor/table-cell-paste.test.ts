@@ -1,6 +1,6 @@
 // Regression test for https://github.com/contember/bindx/issues/193
 import { describe, expect, test } from 'bun:test'
-import { Editor, Node as SlateNode, Transforms } from 'slate'
+import { Editor, Node as SlateNode, type Range, Transforms } from 'slate'
 import {
 	createEditorWithEssentials,
 	paragraphElementType,
@@ -154,5 +154,66 @@ describe('evening out a ragged table row', () => {
 		const editor = editorWithTable(table(row('a', 'b'), row('c', 'd', ''), row('g', 'h')))
 
 		expect(editor.children[0]).toEqual(table(row('a', 'b'), row('c', 'd'), row('g', 'h')))
+	})
+})
+
+describe('pasting over a selection that crosses table cells', () => {
+	const pastes: [string, (editor: Editor) => void][] = [
+		['a fragment', editor => editor.insertFragment([paragraph('X'), paragraph('Y')])],
+		['plain text', editor => {
+			const data = new DataTransfer()
+			data.setData('text/plain', 'X\nY')
+			editor.insertData(data)
+		}],
+		['HTML', editor => {
+			const data = new DataTransfer()
+			data.setData('text/html', '<p>X</p><p>Y</p>')
+			data.setData('text/plain', 'X\nY')
+			editor.insertData(data)
+		}],
+	]
+	const selections: [string, Range][] = [
+		['two cells of a row', { anchor: { path: [1, 0, 0, 0], offset: 1 }, focus: { path: [1, 0, 1, 0], offset: 1 } }],
+		['two cells of a row selected backwards', { anchor: { path: [1, 0, 1, 0], offset: 1 }, focus: { path: [1, 0, 0, 0], offset: 1 } }],
+		['cells of two rows', { anchor: { path: [1, 0, 1, 0], offset: 1 }, focus: { path: [1, 1, 0, 0], offset: 1 } }],
+		['the paragraph before the table and a cell', { anchor: { path: [0, 0], offset: 1 }, focus: { path: [1, 0, 1, 0], offset: 1 } }],
+		['a cell and the paragraph after the table', { anchor: { path: [1, 1, 1, 0], offset: 1 }, focus: { path: [2, 0], offset: 1 } }],
+	]
+	for (const [pasteName, paste] of pastes) {
+		for (const [selectionName, selection] of selections) {
+			test(`should leave the table as it is when ${pasteName} is pasted over ${selectionName}`, () => {
+				const editor = buildEditor()
+				editor.children = [paragraph('before'), table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')]
+				Editor.normalize(editor, { force: true })
+				Transforms.select(editor, selection)
+
+				paste(editor)
+
+				expect(editor.children).toEqual([paragraph('before'), table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')])
+			})
+		}
+	}
+
+	test('should replace only the cell when plain text is pasted over a triple-clicked cell', () => {
+		const editor = editorWithTable(table(row('a0', 'b0'), row('a1', 'b1')))
+		// A triple-click selects the cell up to the start of the next one.
+		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: { path: [0, 0, 1, 0], offset: 0 } })
+		const data = new DataTransfer()
+		data.setData('text/plain', 'X\nY')
+
+		editor.insertData(data)
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['X', 'Y'])
+		expect(cellTexts(editor)).toEqual([['XY', 'b0'], ['a1', 'b1']])
+	})
+
+	test('should replace only the cell when a fragment is pasted over a triple-clicked cell', () => {
+		const editor = editorWithTable(table(row('a0', 'b0'), row('a1', 'b1')))
+		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: { path: [0, 0, 1, 0], offset: 0 } })
+
+		editor.insertFragment([paragraph('X'), paragraph('Y')])
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['X', 'Y'])
+		expect(cellTexts(editor)).toEqual([['XY', 'b0'], ['a1', 'b1']])
 	})
 })
