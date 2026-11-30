@@ -173,21 +173,23 @@ describe('pasting over a selection that crosses table cells', () => {
 		}],
 	]
 	const selections: [string, Range][] = [
-		['two cells of a row', { anchor: { path: [0, 0, 0, 0], offset: 1 }, focus: { path: [0, 0, 1, 0], offset: 1 } }],
-		['cells of two rows', { anchor: { path: [0, 0, 1, 0], offset: 1 }, focus: { path: [0, 1, 0, 0], offset: 1 } }],
-		['a cell and the paragraph after the table', { anchor: { path: [0, 1, 1, 0], offset: 1 }, focus: { path: [1, 0], offset: 1 } }],
+		['two cells of a row', { anchor: { path: [1, 0, 0, 0], offset: 1 }, focus: { path: [1, 0, 1, 0], offset: 1 } }],
+		['two cells of a row selected backwards', { anchor: { path: [1, 0, 1, 0], offset: 1 }, focus: { path: [1, 0, 0, 0], offset: 1 } }],
+		['cells of two rows', { anchor: { path: [1, 0, 1, 0], offset: 1 }, focus: { path: [1, 1, 0, 0], offset: 1 } }],
+		['the paragraph before the table and a cell', { anchor: { path: [0, 0], offset: 1 }, focus: { path: [1, 0, 1, 0], offset: 1 } }],
+		['a cell and the paragraph after the table', { anchor: { path: [1, 1, 1, 0], offset: 1 }, focus: { path: [2, 0], offset: 1 } }],
 	]
 	for (const [pasteName, paste] of pastes) {
 		for (const [selectionName, selection] of selections) {
 			test(`should leave the table as it is when ${pasteName} is pasted over ${selectionName}`, () => {
 				const editor = buildEditor()
-				editor.children = [table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')]
+				editor.children = [paragraph('before'), table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')]
 				Editor.normalize(editor, { force: true })
 				Transforms.select(editor, selection)
 
 				paste(editor)
 
-				expect(editor.children).toEqual([table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')])
+				expect(editor.children).toEqual([paragraph('before'), table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')])
 			})
 		}
 	}

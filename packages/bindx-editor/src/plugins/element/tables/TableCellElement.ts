@@ -19,7 +19,7 @@ export const createEmptyTableCellElement = () => ({
 	children: [{ text: '' }],
 })
 
-// Whether the range starts and ends in different cells, or in a cell and outside the table.
+// An edge outside the table counts too: deleting such a range merges the cell with the block outside.
 export const isRangeAcrossTableCells = (editor: SlateEditor, range: Range): boolean => {
 	const [startCell, endCell] = Range.edges(range).map(point => SlateEditor.above(editor, { at: point, match: isTableCellElement }))
 	if (!startCell || !endCell) {
