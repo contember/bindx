@@ -264,6 +264,17 @@ describe('editing over a selection that crosses table cells', () => {
 		expect(editor.children[0]).toEqual(table(row('X', 'b0'), row('a1', 'b1')))
 	})
 
+	test('should leave the table as it is when a range from a cell to the end of the document is deleted on drop', () => {
+		// The table is the last block and its last cell is empty, so a triple-click on the cell before it hangs
+		// to the end of the document, which slate deletes without trimming.
+		const editor = editorWithTable(table(row('a0', '')))
+		const range = { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: Editor.end(editor, []) }
+
+		Transforms.delete(editor, { at: range })
+
+		expect(editor.children).toEqual([table(row('a0', ''))])
+	})
+
 	test('should delete the selected text when Enter is pressed over a selection inside one cell', () => {
 		const editor = editorWithTable(table(row('abc', 'b0'), row('a1', 'b1')))
 		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 1 }, focus: { path: [0, 0, 0, 0], offset: 2 } })

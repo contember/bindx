@@ -1,4 +1,4 @@
-import { Editor, Element as SlateElement, Location, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
+import { Editor, Element as SlateElement, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
 import { BindxEditor } from '../../../editor/index.js'
 import { isElementWithReference } from '../elements/ElementWithReference.js'
 
@@ -7,28 +7,18 @@ import { isElementWithReference } from '../elements/ElementWithReference.js'
 export const prepareElementForInsertion = (editor: Editor, isInline: boolean): SlatePath => {
 	const selection = editor.selection
 
-	let targetLocation: Location
+	let targetPoint: Point
 
-	if (selection) {
-		targetLocation = selection
-	} else if (editor.children.length) {
-		targetLocation = Editor.end(editor, [])
+	if (!selection) {
+		targetPoint = editor.children.length ? Editor.end(editor, []) : { path: [], offset: 0 }
+	} else if (SlateRange.isExpanded(selection)) {
+		// Through the editor method, so a deletion its plugins refuse (across table cells) is skipped
+		// and the element goes to the end of the selection instead.
+		Editor.deleteFragment(editor)
+		targetPoint = editor.selection ? SlateRange.end(editor.selection) : SlateRange.end(selection)
 	} else {
-		targetLocation = { path: [], offset: 0 }
+		targetPoint = selection.focus
 	}
-
-	if (SlateRange.isRange(targetLocation)) {
-		if (SlateRange.isExpanded(targetLocation)) {
-			// Through the editor method, so a deletion its plugins refuse (across table cells) is skipped
-			// and the element goes to the end of the selection instead.
-			Editor.deleteFragment(editor)
-			targetLocation = editor.selection ? SlateRange.end(editor.selection) : SlateRange.end(targetLocation)
-		} else {
-			targetLocation = targetLocation.focus
-		}
-	}
-
-	let targetPoint = targetLocation as Point
 
 	if (isInline) {
 		if (targetPoint.offset === 0) {

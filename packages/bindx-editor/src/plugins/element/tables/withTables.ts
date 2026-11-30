@@ -179,8 +179,9 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		delete: options => {
 			const at = options?.at ?? editor.selection
 			if (at && SlateRange.isRange(at) && SlateRange.isExpanded(at)) {
-				// Slate deletes a hanging range as it is and unhangs any other.
-				const range = options?.hanging ? at : Editor.unhangRange(editor, at)
+				// Unhung as slate's delete does: not when hanging is set or the range ends at the end of the document.
+				const isDeletedAsIs = options?.hanging || Point.equals(SlateRange.end(at), Editor.end(editor, []))
+				const range = isDeletedAsIs ? at : Editor.unhangRange(editor, at, { voids: options?.voids })
 				if (isRangeAcrossTableCells(editor, range)) {
 					return
 				}
