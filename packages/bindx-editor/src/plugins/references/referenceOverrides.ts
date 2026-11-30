@@ -78,7 +78,7 @@ export const referenceOverrides = (editor: Editor): void => {
 			return insertNode(node)
 		}
 		Editor.withoutNormalizing(editor, () => {
-			const preppedPath = prepareElementForInsertion(editor, isElementWithReference(node))
+			const preppedPath = prepareElementForInsertion(editor, editor.isInline(node))
 			Transforms.insertNodes(editor, node, {
 				at: preppedPath,
 			})

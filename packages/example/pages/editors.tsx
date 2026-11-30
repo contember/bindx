@@ -61,6 +61,7 @@ export function RichTextEditorPage({ id }: { id: string }): ReactNode {
 										renderElement={editor.renderElement}
 										renderLeaf={editor.renderLeaf}
 										onKeyDown={editor.onKeyDown}
+										onCompositionStart={editor.onCompositionStart}
 										placeholder="Type some rich text..."
 									/>
 								</div>
@@ -156,6 +157,7 @@ export function BlockEditorPage({ id }: { id: string }): ReactNode {
 										renderElement={editor.renderElement}
 										renderLeaf={editor.renderLeaf}
 										onKeyDown={editor.onKeyDown}
+										onCompositionStart={editor.onCompositionStart}
 										placeholder="Start writing blocks..."
 									/>
 								</div>
@@ -203,6 +205,7 @@ export function SimpleBlockEditorPage({ id }: { id: string }): ReactNode {
 										renderElement={editor.renderElement}
 										renderLeaf={editor.renderLeaf}
 										onKeyDown={editor.onKeyDown}
+										onCompositionStart={editor.onCompositionStart}
 										placeholder="Start writing..."
 									/>
 								</div>

@@ -86,9 +86,9 @@ describe('S2: adding a plain paragraph around void blocks', () => {
 		Editor.normalize(editor, { force: true })
 
 		// Insert a void block exactly the way useBlockEditorReferences.insertBlock does:
-		// withoutNormalizing -> prepareElementForInsertion(editor, true) -> insertNodes(at: path)
+		// withoutNormalizing -> prepareElementForInsertion(editor, false) -> insertNodes(at: path)
 		Editor.withoutNormalizing(editor, () => {
-			const path = prepareElementForInsertion(editor, true)
+			const path = prepareElementForInsertion(editor, false)
 			Transforms.insertNodes(editor, voidBlock('a'), { at: path })
 		})
 		Editor.normalize(editor, { force: true })

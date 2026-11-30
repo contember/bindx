@@ -169,6 +169,13 @@ describe('editing over a selection that crosses table cells', () => {
 		}],
 		['the selection is deleted', editor => Editor.deleteFragment(editor)],
 		['the selection is deleted backwards', editor => Editor.deleteFragment(editor, { direction: 'backward' })],
+		// What slate-react's drop handler does with the range dragged from inside the editor.
+		['the dragged selection is deleted on drop', editor => {
+			const { selection } = editor
+			if (selection) {
+				Transforms.delete(editor, { at: selection })
+			}
+		}],
 		['Enter is pressed', editor => Editor.insertBreak(editor)],
 		['a soft break is inserted', editor => Editor.insertSoftBreak(editor)],
 		['a soft line break is inserted', editor => editor.onKeyDown({ key: 'Enter', shiftKey: true, preventDefault: () => {} } as never)],
@@ -255,6 +262,27 @@ describe('editing over a selection that crosses table cells', () => {
 		Editor.insertText(editor, 'X')
 
 		expect(editor.children[0]).toEqual(table(row('X', 'b0'), row('a1', 'b1')))
+	})
+
+	test('should leave the table as it is when a range from a cell to the end of the document is deleted on drop', () => {
+		// The table is the last block and its last cell is empty, so a triple-click on the cell before it hangs
+		// to the end of the document, which slate deletes without trimming.
+		const editor = editorWithTable(table(row('a0', '')))
+		const range = { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: Editor.end(editor, []) }
+
+		Transforms.delete(editor, { at: range })
+
+		expect(editor.children).toEqual([table(row('a0', ''))])
+	})
+
+	test('should delete the selected text when Enter is pressed over a selection inside one cell', () => {
+		const editor = editorWithTable(table(row('abc', 'b0'), row('a1', 'b1')))
+		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 1 }, focus: { path: [0, 0, 0, 0], offset: 2 } })
+
+		Editor.insertBreak(editor)
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['a', 'c'])
+		expect(cellTexts(editor)).toEqual([['ac', 'b0'], ['a1', 'b1']])
 	})
 
 	test('should empty only the cell when a triple-clicked cell is deleted', () => {

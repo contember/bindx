@@ -1,4 +1,4 @@
-import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
+import type { CompositionEvent as ReactCompositionEvent, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react'
 import type { BaseEditor, Descendant, Editor, Element as SlateElement, Node as SlateNode, NodeEntry, Text as SlateText } from 'slate'
 import type { RenderElementProps, RenderLeafProps } from 'slate-react'
 import type { EditorElementPlugin, EditorMarkPlugin } from './plugins.js'
@@ -41,6 +41,7 @@ export interface WithEssentials {
 	renderLeafChildren: (props: Omit<RenderLeafProps, 'attributes'>) => ReactElement
 	onDOMBeforeInput: (event: Event) => void
 	onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
+	onCompositionStart: (event: ReactCompositionEvent<HTMLDivElement>) => void
 	onFocus: (event: ReactFocusEvent<HTMLDivElement>) => void
 	onBlur: (event: ReactFocusEvent<HTMLDivElement>) => void
 

@@ -173,6 +173,7 @@ export const createEditorWithEssentials = ({ defaultElementType }: { defaultElem
 				}
 			}
 		},
+		onCompositionStart: () => {},
 		onFocus: () => {},
 		onBlur: () => {},
 		normalizeNode: ([node, path]) => {
