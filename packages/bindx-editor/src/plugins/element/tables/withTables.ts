@@ -2,11 +2,11 @@ import { Editor, Element, Node as SlateNode, NodeEntry, Path as SlatePath, Point
 import { BindxEditor } from '../../../editor/index.js'
 import { isRangeAcrossTableCells, isTableCellElement, TableCellElement, tableCellElementPlugin, wrapTableCellInlines } from './TableCellElement.js'
 import { flattenTableElements } from './flattenTableElements.js'
-import { getTableElementColumnCount, getTableElementRowCount, isTableElement, TableElement, tableElementPlugin } from './TableElement.js'
+import { getTableElementColumnCount, getTableElementRowCount, TableElement, tableElementPlugin } from './TableElement.js'
 import { getTableCellCoordinates, selectTableCellContents } from './TableElementSelection.js'
 import { tableHTMLDeserializer } from './TableHtmlDeserializer.js'
 import { TableModifications } from './TableModifications.js'
-import { isTableRowElement, TableRowElement, tableRowElementPlugin } from './TableRowElement.js'
+import { TableRowElement, tableRowElementPlugin } from './TableRowElement.js'
 import { ElementRenderer } from '../../../types/index.js'
 
 export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
@@ -20,6 +20,7 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		deleteFragment,
 		insertBreak,
 		insertFragment,
+		insertText,
 		insertTextData,
 		onKeyDown,
 	} = editor
@@ -30,9 +31,10 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		return selection ? Editor.above(editor, { at: selection, match: isTableCellElement })?.[1] : undefined
 	}
 
-	// A paste over a range across cells would delete across them and shift the cells, so it is refused like
-	// deleteFragment. A range hanging into the next cell (a triple-click) is first trimmed to the cell it selects.
-	const prepareSelectionForPaste = (): boolean => {
+	// Deleting a range across cells merges and drops cells, shifting the rest, so every edit that deletes the
+	// selection (typing, deleting, pasting) is refused over it. A range hanging into the next cell (a triple-click)
+	// is first trimmed to the cell it selects.
+	const prepareSelectionForEdit = (): boolean => {
 		const selection = editor.selection
 		if (!selection || SlateRange.isCollapsed(selection)) {
 			return true
@@ -85,7 +87,7 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			if (options?.at) {
 				return insertFragment(fragment, options)
 			}
-			if (!prepareSelectionForPaste()) {
+			if (!prepareSelectionForEdit()) {
 				return
 			}
 			const cellPath = selectedTableCellPath()
@@ -97,8 +99,13 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 				insertFragment(flattenTableElements(editor, fragment), options)
 			})
 		},
+		insertText: (text, options) => {
+			if (options?.at || prepareSelectionForEdit()) {
+				insertText(text, options)
+			}
+		},
 		insertTextData: data => {
-			if (!prepareSelectionForPaste()) {
+			if (!prepareSelectionForEdit()) {
 				return false
 			}
 			const cellPath = selectedTableCellPath()
@@ -140,18 +147,10 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			}
 			deleteForward(unit)
 		},
-		deleteFragment: () => {
-			const selection = editor.selection
-			if (!selection || SlateRange.isCollapsed(selection)) {
-				return deleteFragment()
+		deleteFragment: options => {
+			if (prepareSelectionForEdit()) {
+				deleteFragment(options)
 			}
-			const lowestCommonAncestorPath = SlatePath.common(selection.anchor.path, selection.focus.path)
-			const [lowestCommonAncestor] = Editor.node(editor, lowestCommonAncestorPath)
-
-			if (isTableElement(lowestCommonAncestor) || isTableRowElement(lowestCommonAncestor)) {
-				return // TODO nope for now
-			}
-			deleteFragment()
 		},
 		onKeyDown: event => {
 			const selection = editor.selection

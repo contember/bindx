@@ -27,7 +27,7 @@ export const referenceOverrides = (editor: Editor): void => {
 	editor.insertData = data => {
 		if (editor.selection && isInReferenceElement(editor)) {
 			const text = data.getData('text/plain').trim()
-			Transforms.insertText(editor, text)
+			Editor.insertText(editor, text)
 			return
 		}
 		return insertData(data)

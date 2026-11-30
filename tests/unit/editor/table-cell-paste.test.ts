@@ -8,12 +8,14 @@ import {
 	tableElementType,
 	tableRowElementType,
 	withParagraphs,
+	withNewline,
 	withTables,
 	type TableCellElement,
 	type TableElement,
 	type TableRowElement,
 } from '@contember/bindx-editor'
 import type { ReactNode } from 'react'
+import { referenceOverrides } from '../../../packages/bindx-editor/src/plugins/references/referenceOverrides.js'
 
 // Renderers are irrelevant for editor-level transform tests; provide trivial stubs.
 const noopRender = (props: { children: ReactNode }): ReactNode => props.children as ReactNode
@@ -23,6 +25,7 @@ const buildEditor = (): Editor => {
 	const plugins = [
 		withParagraphs({ render: noopRender as never }),
 		withTables({ renderTable: noopRender as never, renderTableRow: noopRender as never, renderTableCell: noopRender as never }),
+		withNewline(),
 	]
 	for (const plugin of plugins) {
 		;(plugin as (e: Editor) => Editor)(editor)
@@ -157,15 +160,23 @@ describe('evening out a ragged table row', () => {
 	})
 })
 
-describe('pasting over a selection that crosses table cells', () => {
-	const pastes: [string, (editor: Editor) => void][] = [
-		['a fragment', editor => editor.insertFragment([paragraph('X'), paragraph('Y')])],
-		['plain text', editor => {
+describe('editing over a selection that crosses table cells', () => {
+	const edits: [string, (editor: Editor) => void][] = [
+		['a character is typed', editor => Editor.insertText(editor, 'X')],
+		['a character is typed with a mark set', editor => {
+			editor.marks = { isBold: true }
+			Editor.insertText(editor, 'X')
+		}],
+		['the selection is deleted', editor => Editor.deleteFragment(editor)],
+		['the selection is deleted backwards', editor => Editor.deleteFragment(editor, { direction: 'backward' })],
+		['a soft line break is inserted', editor => editor.onKeyDown({ key: 'Enter', shiftKey: true, preventDefault: () => {} } as never)],
+		['a fragment is pasted', editor => editor.insertFragment([paragraph('X'), paragraph('Y')])],
+		['plain text is pasted', editor => {
 			const data = new DataTransfer()
 			data.setData('text/plain', 'X\nY')
 			editor.insertData(data)
 		}],
-		['HTML', editor => {
+		['HTML is pasted', editor => {
 			const data = new DataTransfer()
 			data.setData('text/html', '<p>X</p><p>Y</p>')
 			data.setData('text/plain', 'X\nY')
@@ -179,15 +190,15 @@ describe('pasting over a selection that crosses table cells', () => {
 		['the paragraph before the table and a cell', { anchor: { path: [0, 0], offset: 1 }, focus: { path: [1, 0, 1, 0], offset: 1 } }],
 		['a cell and the paragraph after the table', { anchor: { path: [1, 1, 1, 0], offset: 1 }, focus: { path: [2, 0], offset: 1 } }],
 	]
-	for (const [pasteName, paste] of pastes) {
+	for (const [editName, edit] of edits) {
 		for (const [selectionName, selection] of selections) {
-			test(`should leave the table as it is when ${pasteName} is pasted over ${selectionName}`, () => {
+			test(`should leave the table as it is when ${editName} over ${selectionName}`, () => {
 				const editor = buildEditor()
 				editor.children = [paragraph('before'), table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')]
 				Editor.normalize(editor, { force: true })
 				Transforms.select(editor, selection)
 
-				paste(editor)
+				edit(editor)
 
 				expect(editor.children).toEqual([paragraph('before'), table(row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')), paragraph('after')])
 			})
@@ -207,6 +218,24 @@ describe('pasting over a selection that crosses table cells', () => {
 		expect(cellTexts(editor)).toEqual([['XY', 'b0'], ['a1', 'b1']])
 	})
 
+	test('should replace only the cell when a character is typed over a triple-clicked cell', () => {
+		const editor = editorWithTable(table(row('a0', 'b0'), row('a1', 'b1')))
+		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: { path: [0, 0, 1, 0], offset: 0 } })
+
+		Editor.insertText(editor, 'X')
+
+		expect(editor.children[0]).toEqual(table(row('X', 'b0'), row('a1', 'b1')))
+	})
+
+	test('should empty only the cell when a triple-clicked cell is deleted', () => {
+		const editor = editorWithTable(table(row('a0', 'b0'), row('a1', 'b1')))
+		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: { path: [0, 0, 1, 0], offset: 0 } })
+
+		Editor.deleteFragment(editor)
+
+		expect(editor.children[0]).toEqual(table(row('', 'b0'), row('a1', 'b1')))
+	})
+
 	test('should replace only the cell when a fragment is pasted over a triple-clicked cell', () => {
 		const editor = editorWithTable(table(row('a0', 'b0'), row('a1', 'b1')))
 		Transforms.select(editor, { anchor: { path: [0, 0, 0, 0], offset: 0 }, focus: { path: [0, 0, 1, 0], offset: 0 } })
@@ -215,5 +244,24 @@ describe('pasting over a selection that crosses table cells', () => {
 
 		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['X', 'Y'])
 		expect(cellTexts(editor)).toEqual([['XY', 'b0'], ['a1', 'b1']])
+	})
+})
+
+describe('pasting plain text over a selection that crosses table cells into an element with a reference', () => {
+	test('should leave the table as it is', () => {
+		const editor = buildEditor()
+		editor.registerElement({ type: 'callout', canContainAnyBlocks: true, render: noopRender as never })
+		referenceOverrides(editor)
+		const callout = { type: 'callout', referenceId: 'callout-reference', children: [{ text: 'after' }] }
+		editor.children = [table(row('a0', 'b0'), row('a1', 'b1')), callout]
+		Editor.normalize(editor, { force: true })
+		// The focus in the element with a reference sends a paste through the reference paste handling.
+		Transforms.select(editor, { anchor: { path: [0, 1, 0, 0], offset: 1 }, focus: { path: [1, 0], offset: 2 } })
+		const data = new DataTransfer()
+		data.setData('text/plain', 'X')
+
+		editor.insertData(data)
+
+		expect(editor.children).toEqual([table(row('a0', 'b0'), row('a1', 'b1')), callout])
 	})
 })
