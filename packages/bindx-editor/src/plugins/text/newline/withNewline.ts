@@ -1,4 +1,4 @@
-import { Transforms } from 'slate'
+import { Editor } from 'slate'
 import type { EditorPlugin } from '../../../types/plugins.js'
 
 export const withNewline = (): EditorPlugin => editor => {
@@ -8,6 +8,6 @@ export const withNewline = (): EditorPlugin => editor => {
 			return onKeyDown(e)
 		}
 		e.preventDefault()
-		Transforms.insertText(editor, '\n')
+		Editor.insertText(editor, '\n')
 	}
 }
