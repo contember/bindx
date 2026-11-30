@@ -2,7 +2,7 @@ import { Editor as SlateEditor, Editor, Element as SlateElement, Element, Node a
 import { createEmptyTableRowElement, isTableRowElement, TableRowElement, tableRowElementType } from './TableRowElement.js'
 import { BindxEditor } from '../../../editor/index.js'
 import { gaugeTableColumnCount } from './gaugeTableColumnCount.js'
-import { createEmptyTableCellElement } from './TableCellElement.js'
+import { createEmptyTableCellElement, wrapTableCellInlines } from './TableCellElement.js'
 import { EditorElementPlugin, ElementRenderer } from '../../../types/index.js'
 
 export const tableElementType = 'table' as const
@@ -26,6 +26,25 @@ export const getTableElementRowCount = (element: TableElement): number => {
 export const getTableElementColumnCount = (element: TableElement): number => {
 	const firstRow = element.children[0] as TableRowElement | undefined
 	return firstRow?.children.length ?? 0
+}
+
+// Evens out a ragged row without losing text: an empty cell is dropped, otherwise both cells' blocks are kept.
+const mergeIntoPreviousCell = (editor: SlateEditor, cellPath: SlatePath): void => {
+	const previousCellPath = SlatePath.previous(cellPath)
+	const cell = SlateNode.get(editor, cellPath)
+	const previousCell = SlateNode.get(editor, previousCellPath)
+	if (SlateElement.isElement(cell) && Editor.isEmpty(editor, cell)) {
+		Transforms.removeNodes(editor, { at: cellPath })
+		return
+	}
+	if (SlateElement.isElement(previousCell) && Editor.isEmpty(editor, previousCell)) {
+		Transforms.removeNodes(editor, { at: previousCellPath })
+		return
+	}
+	// Merging bare inlines would glue the texts together, and a mix of inlines and blocks is dropped by Slate.
+	wrapTableCellInlines(editor, previousCellPath)
+	wrapTableCellInlines(editor, cellPath)
+	Transforms.mergeNodes(editor, { at: cellPath })
 }
 
 export const tableElementPlugin = ({ render }: {render: ElementRenderer<TableElement>}): EditorElementPlugin<TableElement> => ({
@@ -65,7 +84,7 @@ export const tableElementPlugin = ({ render }: {render: ElementRenderer<TableEle
 			if (currentColumnCount > columnCount) {
 				const shouldBiasTowardsStart = childPath[childPath.length - 1] === 0
 				for (let i = columnCount; i < currentColumnCount; i++) {
-					Transforms.removeNodes(editor, { at: [...childPath, shouldBiasTowardsStart ? 0 : i] })
+					mergeIntoPreviousCell(editor, [...childPath, shouldBiasTowardsStart ? 1 : columnCount])
 				}
 			} else if (currentColumnCount < columnCount) {
 				const shouldBiasTowardsStart = childPath[childPath.length - 1] === 0

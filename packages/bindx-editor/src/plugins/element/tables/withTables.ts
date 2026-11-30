@@ -1,6 +1,7 @@
 import { Editor, Element, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
 import { BindxEditor } from '../../../editor/index.js'
-import { isTableCellElement, TableCellElement, tableCellElementPlugin } from './TableCellElement.js'
+import { isTableCellElement, TableCellElement, tableCellElementPlugin, wrapTableCellInlines } from './TableCellElement.js'
+import { flattenTableElements } from './flattenTableElements.js'
 import { getTableElementColumnCount, getTableElementRowCount, isTableElement, TableElement, tableElementPlugin } from './TableElement.js'
 import { getTableCellCoordinates, selectTableCellContents } from './TableElementSelection.js'
 import { tableHTMLDeserializer } from './TableHtmlDeserializer.js'
@@ -18,8 +19,16 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		deleteBackward,
 		deleteFragment,
 		insertBreak,
+		insertFragment,
+		insertTextData,
 		onKeyDown,
 	} = editor
+
+	// The cell holding the whole selection; inserts there wrap the cell's inlines first (see wrapTableCellInlines).
+	const selectedTableCellPath = (): SlatePath | undefined => {
+		const selection = editor.selection
+		return selection ? Editor.above(editor, { at: selection, match: isTableCellElement })?.[1] : undefined
+	}
 
 	editor.registerElement(tableElementPlugin({ render: renderTable }))
 	editor.registerElement(tableCellElementPlugin({ render: renderTableCell }))
@@ -33,20 +42,13 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			if (closestBlockEntry && isTableCellElement(closestBlockEntry[0])) {
 				const selection = editor.selection
 				const [, closestBlockPath] = closestBlockEntry
-				const [cellStart, cellEnd] = Editor.edges(editor, closestBlockPath)
 
 				if (!selection) {
 					return insertBreak()
 				}
 
 				return Editor.withoutNormalizing(editor, () => {
-					Transforms.wrapNodes(editor, editor.createDefaultElement([]), {
-						at: {
-							anchor: cellStart,
-							focus: cellEnd,
-						},
-						match: node => Text.isText(node) || (Element.isElement(node) && editor.isInline(node)),
-					})
+					wrapTableCellInlines(editor, closestBlockPath)
 
 					const relative = SlatePath.relative(selection.focus.path, closestBlockPath)
 					Transforms.splitNodes(editor, {
@@ -60,6 +62,29 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 				})
 			}
 			insertBreak()
+		},
+		insertFragment: (fragment, options) => {
+			const cellPath = selectedTableCellPath()
+			// An explicit location is not tracked through the wrap, so only a selection-based insert is redirected.
+			if (!cellPath || options?.at) {
+				return insertFragment(fragment, options)
+			}
+			Editor.withoutNormalizing(editor, () => {
+				wrapTableCellInlines(editor, cellPath)
+				insertFragment(flattenTableElements(editor, fragment), options)
+			})
+		},
+		insertTextData: data => {
+			const cellPath = selectedTableCellPath()
+			if (!cellPath) {
+				return insertTextData(data)
+			}
+			let isInserted = false
+			Editor.withoutNormalizing(editor, () => {
+				wrapTableCellInlines(editor, cellPath)
+				isInserted = insertTextData(data)
+			})
+			return isInserted
 		},
 		deleteBackward: unit => {
 			const selection = editor.selection
