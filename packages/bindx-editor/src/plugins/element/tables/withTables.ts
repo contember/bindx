@@ -1,6 +1,6 @@
 import { Editor, Element, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
 import { BindxEditor } from '../../../editor/index.js'
-import { isTableCellElement, TableCellElement, tableCellElementPlugin, wrapTableCellInlines } from './TableCellElement.js'
+import { isRangeAcrossTableCells, isTableCellElement, TableCellElement, tableCellElementPlugin, wrapTableCellInlines } from './TableCellElement.js'
 import { flattenTableElements } from './flattenTableElements.js'
 import { getTableElementColumnCount, getTableElementRowCount, isTableElement, TableElement, tableElementPlugin } from './TableElement.js'
 import { getTableCellCoordinates, selectTableCellContents } from './TableElementSelection.js'
@@ -28,6 +28,23 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 	const selectedTableCellPath = (): SlatePath | undefined => {
 		const selection = editor.selection
 		return selection ? Editor.above(editor, { at: selection, match: isTableCellElement })?.[1] : undefined
+	}
+
+	// A paste over a range across cells would delete across them and shift the cells, so it is refused like
+	// deleteFragment. A range hanging into the next cell (a triple-click) is first trimmed to the cell it selects.
+	const prepareSelectionForPaste = (): boolean => {
+		const selection = editor.selection
+		if (!selection || SlateRange.isCollapsed(selection)) {
+			return true
+		}
+		const range = Editor.unhangRange(editor, selection)
+		if (isRangeAcrossTableCells(editor, range)) {
+			return false
+		}
+		if (Editor.above(editor, { at: range, match: isTableCellElement })) {
+			Transforms.select(editor, range)
+		}
+		return true
 	}
 
 	editor.registerElement(tableElementPlugin({ render: renderTable }))
@@ -64,9 +81,15 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			insertBreak()
 		},
 		insertFragment: (fragment, options) => {
-			const cellPath = selectedTableCellPath()
 			// An explicit location is not tracked through the wrap, so only a selection-based insert is redirected.
-			if (!cellPath || options?.at) {
+			if (options?.at) {
+				return insertFragment(fragment, options)
+			}
+			if (!prepareSelectionForPaste()) {
+				return
+			}
+			const cellPath = selectedTableCellPath()
+			if (!cellPath) {
 				return insertFragment(fragment, options)
 			}
 			Editor.withoutNormalizing(editor, () => {
@@ -75,6 +98,9 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			})
 		},
 		insertTextData: data => {
+			if (!prepareSelectionForPaste()) {
+				return false
+			}
 			const cellPath = selectedTableCellPath()
 			if (!cellPath) {
 				return insertTextData(data)
