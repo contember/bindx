@@ -14,7 +14,7 @@
 	"scripts": {
 		"build": "bun run build:js && tsc --build",
 		"build:js": "bun build src/index.ts --target=node --format=esm --packages=external --outdir=dist",
-		"typecheck": "tsc --build",
+		"typecheck": "tsrs --build",
 		"test": "bun test tests/",
 		"measure": "bun run scripts/measure.ts"
 	},

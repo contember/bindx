@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"build": "tsc --build",
-		"typecheck": "tsc --build"
+		"typecheck": "tsrs --build"
 	},
 	"peerDependencies": {
 		"react": ">=18.0.0"
