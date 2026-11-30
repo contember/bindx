@@ -67,6 +67,17 @@ describe('pasting into a table cell', () => {
 
 		// Expected: the pasted paragraphs land in the first cell, and the second cell keeps its text.
 		expect(cellTexts(editor)).toEqual([['r0c0XY', 'r0c1'], ['r1c0', 'r1c1']])
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['r0c0X', 'Y'])
+	})
+
+	test('should split the cell text around blocks pasted in the middle of it', () => {
+		const editor = editorWithTable(table(row('r0c0', 'r0c1'), row('r1c0', 'r1c1')))
+		Transforms.select(editor, { path: [0, 0, 0, 0], offset: 2 })
+
+		editor.insertFragment([paragraph('X'), paragraph('M'), paragraph('Y')])
+
+		expect(cellBlockTexts(editor, [0, 0, 0])).toEqual(['r0X', 'M', 'Yc0'])
+		expect(cellTexts(editor)).toEqual([['r0XMYc0', 'r0c1'], ['r1c0', 'r1c1']])
 	})
 
 	test('should split the paragraph, not the cell, when the cell holds paragraphs', () => {

@@ -29,7 +29,7 @@ export const wrapTableCellInlines = (editor: SlateEditor, cellPath: Path): void 
 	}
 	Transforms.wrapNodes(editor, editor.createDefaultElement([]), {
 		at: SlateEditor.range(editor, cellPath),
-		match: node => Text.isText(node) || (Element.isElement(node) && editor.isInline(node)),
+		match: node => Text.isText(node) || (SlateElement.isElement(node) && editor.isInline(node)),
 	})
 }
 
