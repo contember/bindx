@@ -55,14 +55,14 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 	}
 
 	// The range slate's delete removes. A caret extends by the unit, except inside a void, which is removed alone.
-	// A caret outside a cell is left to slate, which merges the block into a cell before it as on any block.
+	// Backspace outside a cell is left to slate: it merges the block into the last cell and keeps the table.
 	const getDeletedRange = (at: Location, options: Parameters<Editor['delete']>[0]): SlateRange | undefined => {
 		const point = SlateRange.isRange(at) && SlateRange.isCollapsed(at) ? at.anchor : at
 		if (Point.isPoint(point)) {
 			if (!options?.voids && Editor.void(editor, { at: point, mode: 'highest' })) {
 				return undefined
 			}
-			if (!Editor.above(editor, { at: point, match: isTableCellElement })) {
+			if (options?.reverse && !Editor.above(editor, { at: point, match: isTableCellElement })) {
 				return undefined
 			}
 			const unitOptions = { unit: options?.unit ?? 'character', distance: options?.distance ?? 1 }

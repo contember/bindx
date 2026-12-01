@@ -257,6 +257,26 @@ describe('deleting at the edge of a table cell that holds several paragraphs', (
 		expect(describeDocument(editor)).toEqual(['before', 'a0 | b0 | c0', 'after text'])
 	})
 
+	test('should keep the first cell when Delete is pressed at the end of the paragraph before the table', async () => {
+		const { editor } = await renderCellWithParagraphs()
+		act(() => {
+			Transforms.select(editor, { path: [0, 0], offset: 'before'.length })
+			editor.deleteForward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', cellWithParagraphs, 'after text'])
+	})
+
+	test('should merge the paragraph after the table into the last cell when Backspace is pressed at its start', async () => {
+		const { editor } = await renderCellWithParagraphs()
+		act(() => {
+			Transforms.select(editor, { path: [2, 0], offset: 0 })
+			editor.deleteBackward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', 'a0 | b0 ¶ b0 second | c0after text'])
+	})
+
 	test('should drop the numbering of a paragraph at the start of a cell on Backspace', async () => {
 		const { editor } = await renderRow([{ type: paragraphElementType, isNumbered: true, children: [{ text: 'b0' }] }, paragraph('b0 second')])
 		act(() => {
