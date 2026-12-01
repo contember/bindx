@@ -289,9 +289,9 @@ describe('deleting at the edge of a table cell that holds several paragraphs', (
 	})
 })
 
-const describeNoteBlocks = (editor: Editor): string[] => {
-	const note = editor.children[1]
-	return SlateElement.isElement(note) ? note.children.map(child => SlateNode.string(child)) : []
+const describeNoteBlocks = (editor: Editor, index = 1): string[] => {
+	const note = editor.children[index]
+	return SlateElement.isElement(note) ? note.children.map(describeNode) : []
 }
 
 describe('pressing Enter over a selection in a block with a reference', () => {
@@ -370,6 +370,22 @@ describe('pressing Backspace in an empty block right after a void block', () => 
 
 	test('should remove an empty block with a reference when Backspace is pressed in its first paragraph', async () => {
 		expect(await pressBackspace([divider, emptyNote, paragraph('after text')], [1, 0, 0])).toEqual(['[divider]', 'after text'])
+	})
+
+	test('should keep a block with a reference that holds a void when Backspace is pressed in its empty first paragraph', async () => {
+		const { editor } = await renderEditor([
+			divider,
+			{ type: 'note', referenceId: noteReferenceId, children: [paragraph(''), divider] },
+			paragraph('after text'),
+		])
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 0], offset: 0 })
+			editor.deleteBackward('character')
+		})
+
+		// Like any block that is not empty, the caret's block keeps its content and the void above is removed.
+		expect(describeDocument(editor)).toEqual(['[note]', 'after text'])
+		expect(describeNoteBlocks(editor, 0)).toEqual(['', '[divider]'])
 	})
 
 	test('should remove only the paragraph of an empty block with a reference when Backspace is pressed in its second one', async () => {
