@@ -19,6 +19,8 @@ export interface EditorElementPlugin<T extends Element> {
 	isInline?: boolean
 	isVoid?: boolean | ((args: { element: T; editor: Editor }) => boolean)
 	canContainAnyBlocks?: boolean
+	// A delete from inside the element never removes its ancestors, e.g. a table cell keeps its table.
+	isDeleteBoundary?: boolean
 	toggleElement?: (args: { editor: Editor; suchThat?: Partial<T> }) => void
 	acceptsAttributes?: (args: { editor: Editor; suchThat: Partial<T> }) => boolean
 }

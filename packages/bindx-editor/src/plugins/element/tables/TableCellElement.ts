@@ -67,4 +67,5 @@ export const tableCellElementPlugin = ({ render }: {render: ElementRenderer<Tabl
 		}
 	},
 	canContainAnyBlocks: true,
+	isDeleteBoundary: true,
 })

@@ -365,4 +365,21 @@ describe('pressing Backspace in an empty block right after a void block', () => 
 	test('should remove an empty paragraph', async () => {
 		expect(await pressBackspace([divider, paragraph(''), paragraph('after text')], [1, 0])).toEqual(['[divider]', 'after text'])
 	})
+
+	const emptyNote = { type: 'note', referenceId: noteReferenceId, children: [paragraph(''), paragraph('')] }
+
+	test('should remove an empty block with a reference when Backspace is pressed in its first paragraph', async () => {
+		expect(await pressBackspace([divider, emptyNote, paragraph('after text')], [1, 0, 0])).toEqual(['[divider]', 'after text'])
+	})
+
+	test('should remove only the paragraph of an empty block with a reference when Backspace is pressed in its second one', async () => {
+		const { editor } = await renderEditor([divider, emptyNote, paragraph('after text')])
+		act(() => {
+			Transforms.select(editor, { path: [1, 1, 0], offset: 0 })
+			editor.deleteBackward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['[divider]', '[note]', 'after text'])
+		expect(describeNoteBlocks(editor)).toEqual([''])
+	})
 })
