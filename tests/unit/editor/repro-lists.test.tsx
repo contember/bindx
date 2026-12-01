@@ -183,6 +183,20 @@ describe('S3 — lists', () => {
 		expect(pressBackspaceInEmptyListAfterVoid(0)).toEqual([{ type: 'divider', children: [{ text: '' }] }, after])
 	})
 
+	test('Backspace at the start of a paragraph holding only an inline void right after a void keeps the paragraph', () => {
+		const editor = buildEditor()
+		editor.registerElement({ type: 'divider', isVoid: true, render: ({ children }) => children })
+		editor.registerElement({ type: 'mention', isInline: true, isVoid: true, render: ({ children }) => children })
+		const paragraphWithMention = { type: paragraphElementType, children: [{ text: '' }, { type: 'mention', children: [{ text: '' }] }, { text: '' }] }
+		editor.children = [{ type: 'divider', children: [{ text: '' }] }, paragraphWithMention, after]
+		Transforms.select(editor, { path: [1, 0], offset: 0 })
+
+		editor.deleteBackward('character')
+
+		// Like any block with content, the paragraph stays and the void above is removed.
+		expect(editor.children).toEqual([paragraphWithMention, after])
+	})
+
 	test('Backspace in the second empty item of a list right after a void removes only that item', () => {
 		expect(pressBackspaceInEmptyListAfterVoid(1)).toEqual([
 			{ type: 'divider', children: [{ text: '' }] },
