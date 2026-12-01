@@ -1,4 +1,4 @@
-import { Descendant, Editor, Element, Element as SlateElement, Node as SlateNode, Text, Transforms } from 'slate'
+import { Descendant, Editor, Element, Element as SlateElement, Node as SlateNode, Range as SlateRange, Text, Transforms } from 'slate'
 import { isInReferenceElement, prepareElementForInsertion } from './utils/index.js'
 import { BindxEditor } from '../../editor/index.js'
 import { isElementWithReference } from './elements/ElementWithReference.js'
@@ -36,6 +36,10 @@ export const referenceOverrides = (editor: Editor): void => {
 	editor.insertBreak = () => {
 		const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
 		if (closestBlockEntry && isElementWithReference(closestBlockEntry[0])) {
+			// The split below keeps the selected text, so the selection is deleted first, as slate does elsewhere.
+			if (editor.selection && SlateRange.isExpanded(editor.selection)) {
+				Editor.deleteFragment(editor)
+			}
 			const selection = editor.selection
 			const [, closestBlockPath] = closestBlockEntry
 			const [referenceStart, referenceEnd] = Editor.edges(editor, closestBlockPath)

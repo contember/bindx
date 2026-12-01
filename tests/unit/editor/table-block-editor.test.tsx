@@ -17,7 +17,8 @@ import type { BlockDefinitions } from '@contember/bindx-editor'
 import { type Descendant, type Editor, Element as SlateElement, Node as SlateNode, type Range, Transforms } from 'slate'
 import type { RenderElementProps } from 'slate-react'
 
-// Edits over a table in a rendered BlockEditor: inserting blocks (insertBlock) and starting an IME composition.
+// Edits over a table in a rendered BlockEditor: inserting blocks (insertBlock), starting an IME composition,
+// deleting at the edges of a cell, and Enter in a block with a reference.
 
 afterEach(() => {
 	cleanup()
@@ -94,14 +95,19 @@ const describeCell = (cell: Descendant): string =>
 		: SlateNode.string(cell)
 const describeDocument = (editor: Editor): string[] => editor.children.map(describeNode)
 
-const renderEditor = async (): Promise<{ editor: Editor, editable: HTMLElement }> => {
-	const richContent = {
-		formatVersion: 2,
-		children: [paragraph('before'), { type: tableElementType, children: [row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')] }, paragraph('after text')],
-	}
+const initialChildren = [
+	paragraph('before'),
+	{ type: tableElementType, children: [row('a0', 'b0', 'c0'), row('a1', 'b1', 'c1')] },
+	paragraph('after text'),
+]
+
+const noteReferenceId = 'note-1'
+
+const renderEditor = async (children: JSONValue[] = initialChildren): Promise<{ editor: Editor, editable: HTMLElement }> => {
+	const richContent = { formatVersion: 2, children }
 	const adapter = new MockAdapter({
-		Article: { 'article-1': { id: 'article-1', richContent, contentReferences: [] } },
-		ContentReference: {},
+		Article: { 'article-1': { id: 'article-1', richContent, contentReferences: [{ id: noteReferenceId, type: 'note' }] } },
+		ContentReference: { [noteReferenceId]: { id: noteReferenceId, type: 'note' } },
 	}, { delay: 0 })
 	let captured: Editor | null = null
 	const result = render(
@@ -175,5 +181,75 @@ describe('starting an IME composition over a selection across table cells', () =
 		expect(domSelection?.anchorNode?.textContent).toBe('b0')
 		expect(domSelection?.anchorOffset).toBe(1)
 		expect(describeDocument(editor)).toEqual(initialDocument)
+	})
+})
+
+describe('deleting at the edge of a table cell that holds several paragraphs', () => {
+	// The middle cell holds two paragraphs, so the closest block of a caret in it is a paragraph, not the cell.
+	const renderCellWithParagraphs = (): Promise<{ editor: Editor, editable: HTMLElement }> => renderEditor([
+		paragraph('before'),
+		{
+			type: tableElementType,
+			children: [
+				{
+					type: tableRowElementType,
+					children: [
+						{ type: tableCellElementType, children: [{ text: 'a0' }] },
+						{ type: tableCellElementType, children: [paragraph('b0'), paragraph('b0 second')] },
+						{ type: tableCellElementType, children: [{ text: 'c0' }] },
+					],
+				},
+			],
+		},
+		paragraph('after text'),
+	])
+	const cellWithParagraphs = 'a0 | b0 ¶ b0 second | c0'
+
+	test('should keep the cells when Backspace is pressed at the start of the first paragraph of a cell', async () => {
+		const { editor } = await renderCellWithParagraphs()
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 1, 0, 0], offset: 0 })
+			editor.deleteBackward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', cellWithParagraphs, 'after text'])
+	})
+
+	test('should keep the cells when Delete is pressed at the end of the last paragraph of a cell', async () => {
+		const { editor } = await renderCellWithParagraphs()
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 1, 1, 0], offset: 'b0 second'.length })
+			editor.deleteForward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', cellWithParagraphs, 'after text'])
+	})
+
+	test('should merge the paragraphs of the cell when Backspace is pressed at the start of the second one', async () => {
+		const { editor } = await renderCellWithParagraphs()
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 1, 1, 0], offset: 0 })
+			editor.deleteBackward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', 'a0 | b0b0 second | c0', 'after text'])
+	})
+})
+
+describe('pressing Enter in a block with a reference that holds bare text', () => {
+	test('should delete the selected text before splitting the block', async () => {
+		const { editor } = await renderEditor([
+			paragraph('before'),
+			{ type: 'note', referenceId: noteReferenceId, children: [{ text: 'note text' }] },
+			paragraph('after text'),
+		])
+		act(() => {
+			Transforms.select(editor, { anchor: { path: [1, 0], offset: 4 }, focus: { path: [1, 0], offset: 'note te'.length } })
+			editor.insertBreak()
+		})
+
+		const note = editor.children[1]
+		expect(SlateElement.isElement(note) ? note.children.map(child => SlateNode.string(child)) : []).toEqual(['note', 'xt'])
+		expect(editor.selection).toEqual({ anchor: { path: [1, 1, 0], offset: 0 }, focus: { path: [1, 1, 0], offset: 0 } })
 	})
 })

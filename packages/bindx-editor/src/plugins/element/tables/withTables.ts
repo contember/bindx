@@ -56,6 +56,14 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 		return true
 	}
 
+	// Deleting from a cell edge would merge the cell's first or last block into the neighbouring cell.
+	// The cell is looked up as an ancestor, as it may hold its text directly or in several blocks.
+	const isCaretAtTableCellEdge = (edge: (editor: Editor, at: SlatePath) => Point): boolean => {
+		const selection = editor.selection
+		const cellPath = selectedTableCellPath()
+		return !!selection && !!cellPath && SlateRange.isCollapsed(selection) && Point.equals(selection.focus, edge(editor, cellPath))
+	}
+
 	editor.registerElement(tableElementPlugin({ render: renderTable }))
 	editor.registerElement(tableCellElementPlugin({ render: renderTableCell }))
 	editor.registerElement(tableRowElementPlugin({ render: renderTableRow }))
@@ -143,32 +151,14 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			return isInserted
 		},
 		deleteBackward: unit => {
-			const selection = editor.selection
-			if (selection && SlateRange.isCollapsed(selection)) {
-				const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
-				if (
-					closestBlockEntry &&
-					isTableCellElement(closestBlockEntry[0]) &&
-					Point.equals(selection.focus, Editor.start(editor, closestBlockEntry[1]))
-				) {
-					return
-				}
+			if (!isCaretAtTableCellEdge(Editor.start)) {
+				deleteBackward(unit)
 			}
-			deleteBackward(unit)
 		},
 		deleteForward: unit => {
-			const selection = editor.selection
-			if (selection && SlateRange.isCollapsed(selection)) {
-				const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
-				if (
-					closestBlockEntry &&
-					isTableCellElement(closestBlockEntry[0]) &&
-					Point.equals(selection.focus, Editor.end(editor, closestBlockEntry[1]))
-				) {
-					return
-				}
+			if (!isCaretAtTableCellEdge(Editor.end)) {
+				deleteForward(unit)
 			}
-			deleteForward(unit)
 		},
 		deleteFragment: options => {
 			if (prepareSelectionForEdit()) {
