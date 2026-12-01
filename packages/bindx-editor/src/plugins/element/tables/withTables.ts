@@ -1,4 +1,4 @@
-import { Editor, Element, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
+import { Editor, Element, Location, Node as SlateNode, NodeEntry, Path as SlatePath, Point, Range as SlateRange, Text, Transforms } from 'slate'
 import { ReactEditor } from 'slate-react'
 import { BindxEditor } from '../../../editor/index.js'
 import { isRangeAcrossTableCells, isTableCellElement, TableCellElement, tableCellElementPlugin, wrapTableCellInlines } from './TableCellElement.js'
@@ -17,8 +17,6 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 }) => <E extends Editor>(editor: E): E => {
 	const {
 		delete: deleteRange,
-		deleteForward,
-		deleteBackward,
 		deleteFragment,
 		insertBreak,
 		insertSoftBreak,
@@ -54,6 +52,31 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			Transforms.select(editor, range)
 		}
 		return true
+	}
+
+	// The range slate's delete removes. A caret extends by the unit, except inside a void, which is removed alone.
+	// Backspace outside a cell is left to slate: it merges the block into the last cell and keeps the table.
+	const getDeletedRange = (at: Location, options: Parameters<Editor['delete']>[0]): SlateRange | undefined => {
+		const point = SlateRange.isRange(at) && SlateRange.isCollapsed(at) ? at.anchor : at
+		if (Point.isPoint(point)) {
+			if (!options?.voids && Editor.void(editor, { at: point, mode: 'highest' })) {
+				return undefined
+			}
+			if (options?.reverse && !Editor.above(editor, { at: point, match: isTableCellElement })) {
+				return undefined
+			}
+			const unitOptions = { unit: options?.unit ?? 'character', distance: options?.distance ?? 1 }
+			const target = options?.reverse
+				? Editor.before(editor, point, unitOptions) ?? Editor.start(editor, [])
+				: Editor.after(editor, point, unitOptions) ?? Editor.end(editor, [])
+			return { anchor: point, focus: target }
+		}
+		if (!SlateRange.isRange(point)) {
+			return undefined
+		}
+		// Unhung as slate's delete does: not when hanging is set or the range ends at the end of the document.
+		const isDeletedAsIs = options?.hanging || Point.equals(SlateRange.end(point), Editor.end(editor, []))
+		return isDeletedAsIs ? point : Editor.unhangRange(editor, point, { voids: options?.voids })
 	}
 
 	editor.registerElement(tableElementPlugin({ render: renderTable }))
@@ -142,49 +165,18 @@ export const withTables = ({ renderTable, renderTableCell, renderTableRow }: {
 			})
 			return isInserted
 		},
-		deleteBackward: unit => {
-			const selection = editor.selection
-			if (selection && SlateRange.isCollapsed(selection)) {
-				const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
-				if (
-					closestBlockEntry &&
-					isTableCellElement(closestBlockEntry[0]) &&
-					Point.equals(selection.focus, Editor.start(editor, closestBlockEntry[1]))
-				) {
-					return
-				}
-			}
-			deleteBackward(unit)
-		},
-		deleteForward: unit => {
-			const selection = editor.selection
-			if (selection && SlateRange.isCollapsed(selection)) {
-				const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
-				if (
-					closestBlockEntry &&
-					isTableCellElement(closestBlockEntry[0]) &&
-					Point.equals(selection.focus, Editor.end(editor, closestBlockEntry[1]))
-				) {
-					return
-				}
-			}
-			deleteForward(unit)
-		},
 		deleteFragment: options => {
 			if (prepareSelectionForEdit()) {
 				deleteFragment(options)
 			}
 		},
-		// slate-react's drop handler deletes the dragged range through Transforms.delete, not deleteFragment.
+		// Every delete ends here: Backspace and Delete at a cell edge, and slate-react's drop handler, which calls
+		// Transforms.delete, not deleteFragment.
 		delete: options => {
 			const at = options?.at ?? editor.selection
-			if (at && SlateRange.isRange(at) && SlateRange.isExpanded(at)) {
-				// Unhung as slate's delete does: not when hanging is set or the range ends at the end of the document.
-				const isDeletedAsIs = options?.hanging || Point.equals(SlateRange.end(at), Editor.end(editor, []))
-				const range = isDeletedAsIs ? at : Editor.unhangRange(editor, at, { voids: options?.voids })
-				if (isRangeAcrossTableCells(editor, range)) {
-					return
-				}
+			const range = at ? getDeletedRange(at, options) : undefined
+			if (range && isRangeAcrossTableCells(editor, range)) {
+				return
 			}
 			deleteRange(options)
 		},
