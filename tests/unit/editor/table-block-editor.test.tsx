@@ -355,6 +355,13 @@ describe('pressing Backspace in an empty block right after a void block', () => 
 		)).toEqual(['[divider]', ' | ', 'after text'])
 	})
 
+	test('should keep an empty table when Backspace is pressed at the start of its second cell', async () => {
+		expect(await pressBackspace(
+			[divider, emptyTable(emptyCell()), paragraph('after text')],
+			[1, 0, 1, 0],
+		)).toEqual(['[divider]', ' | ', 'after text'])
+	})
+
 	test('should remove an empty paragraph', async () => {
 		expect(await pressBackspace([divider, paragraph(''), paragraph('after text')], [1, 0])).toEqual(['[divider]', 'after text'])
 	})
