@@ -219,9 +219,12 @@ export const createEditorWithEssentials = ({ defaultElementType }: { defaultElem
 		deleteBackward: unit => {
 			const selection = editor.selection
 
-			if (selection && SlateRange.isCollapsed(selection)) {
-				const [node, nodePath] = Editor.node(editor, [selection.focus.path[0]!])
-				if (SlateElement.isElement(node) && SlateNode.string(node) === '') {
+			// An empty block after a void is removed instead of the void. Only the caret's own block qualifies:
+			// an empty container (a table, a list) would otherwise be removed whole from any block inside it.
+			const blockEntry = selection && SlateRange.isCollapsed(selection) ? BindxEditor.closestBlockEntry(editor) : undefined
+			if (blockEntry && blockEntry[1].length === 1) {
+				const [node, nodePath] = blockEntry
+				if (SlateNode.string(node) === '') {
 					const previous = Editor.previous(editor, {
 						at: nodePath,
 						voids: true,

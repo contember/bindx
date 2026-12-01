@@ -324,3 +324,38 @@ describe('pressing Enter over a selection in a block with a reference', () => {
 		expect(describeNoteBlocks(editor)).toEqual(['a', 'd'])
 	})
 })
+
+describe('pressing Backspace in an empty block right after a void block', () => {
+	const divider = { type: 'divider', children: [{ text: '' }] }
+	const emptyCell = (...children: JSONValue[]) => ({ type: tableCellElementType, children: children.length ? children : [{ text: '' }] })
+	const emptyTable = (firstCell: JSONValue) => ({
+		type: tableElementType,
+		children: [{ type: tableRowElementType, children: [firstCell, emptyCell()] }],
+	})
+	const pressBackspace = async (children: JSONValue[], path: number[]): Promise<string[]> => {
+		const { editor } = await renderEditor(children)
+		act(() => {
+			Transforms.select(editor, { path, offset: 0 })
+			editor.deleteBackward('character')
+		})
+		return describeDocument(editor)
+	}
+
+	test('should keep an empty table when Backspace is pressed in the second paragraph of a cell', async () => {
+		expect(await pressBackspace(
+			[divider, emptyTable(emptyCell(paragraph(''), paragraph(''))), paragraph('after text')],
+			[1, 0, 0, 1, 0],
+		)).toEqual(['[divider]', ' | ', 'after text'])
+	})
+
+	test('should keep an empty table when Backspace is pressed at the start of its first cell', async () => {
+		expect(await pressBackspace(
+			[divider, emptyTable(emptyCell()), paragraph('after text')],
+			[1, 0, 0, 0],
+		)).toEqual(['[divider]', ' | ', 'after text'])
+	})
+
+	test('should remove an empty paragraph', async () => {
+		expect(await pressBackspace([divider, paragraph(''), paragraph('after text')], [1, 0])).toEqual(['[divider]', 'after text'])
+	})
+})

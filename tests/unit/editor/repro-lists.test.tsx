@@ -160,4 +160,24 @@ describe('S3 — lists', () => {
 		expect(nested).toBeDefined()
 		expect(nested!.children).toHaveLength(1)
 	})
+
+	test('Backspace in the second empty item of a list right after a void removes only that item', () => {
+		const editor = buildEditor()
+		editor.registerElement({ type: 'divider', isVoid: true, render: ({ children }) => children })
+		editor.children = [
+			{ type: 'divider', children: [{ text: '' }] },
+			{ type: unorderedListElementType, children: [
+				{ type: listItemElementType, children: [{ text: '' }] },
+				{ type: listItemElementType, children: [{ text: '' }] },
+			] },
+		]
+		Transforms.select(editor, { path: [1, 1, 0], offset: 0 })
+
+		editor.deleteBackward('character')
+
+		expect(editor.children).toEqual([
+			{ type: 'divider', children: [{ text: '' }] },
+			{ type: unorderedListElementType, children: [{ type: listItemElementType, children: [{ text: '' }] }] },
+		])
+	})
 })
