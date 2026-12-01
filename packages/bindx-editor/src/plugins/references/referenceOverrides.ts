@@ -37,8 +37,10 @@ export const referenceOverrides = (editor: Editor): void => {
 		const closestBlockEntry = BindxEditor.closestBlockEntry(editor)
 		if (closestBlockEntry && isElementWithReference(closestBlockEntry[0])) {
 			// The split below keeps the selected text, so the selection is deleted first, as slate does elsewhere.
+			// The delete may merge blocks, so the break is dispatched again on the caret; a refused delete stops it.
 			if (editor.selection && SlateRange.isExpanded(editor.selection)) {
 				Editor.deleteFragment(editor)
+				return editor.selection && SlateRange.isCollapsed(editor.selection) ? editor.insertBreak() : undefined
 			}
 			const selection = editor.selection
 			const [, closestBlockPath] = closestBlockEntry

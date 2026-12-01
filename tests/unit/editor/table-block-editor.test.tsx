@@ -185,8 +185,7 @@ describe('starting an IME composition over a selection across table cells', () =
 })
 
 describe('deleting at the edge of a table cell that holds several paragraphs', () => {
-	// The middle cell holds two paragraphs, so the closest block of a caret in it is a paragraph, not the cell.
-	const renderCellWithParagraphs = (): Promise<{ editor: Editor, editable: HTMLElement }> => renderEditor([
+	const renderRow = (middleCell: JSONValue[]): Promise<{ editor: Editor, editable: HTMLElement }> => renderEditor([
 		paragraph('before'),
 		{
 			type: tableElementType,
@@ -195,7 +194,7 @@ describe('deleting at the edge of a table cell that holds several paragraphs', (
 					type: tableRowElementType,
 					children: [
 						{ type: tableCellElementType, children: [{ text: 'a0' }] },
-						{ type: tableCellElementType, children: [paragraph('b0'), paragraph('b0 second')] },
+						{ type: tableCellElementType, children: middleCell },
 						{ type: tableCellElementType, children: [{ text: 'c0' }] },
 					],
 				},
@@ -203,6 +202,8 @@ describe('deleting at the edge of a table cell that holds several paragraphs', (
 		},
 		paragraph('after text'),
 	])
+	// The middle cell holds two paragraphs, so the closest block of a caret in it is a paragraph, not the cell.
+	const renderCellWithParagraphs = (): Promise<{ editor: Editor, editable: HTMLElement }> => renderRow([paragraph('b0'), paragraph('b0 second')])
 	const cellWithParagraphs = 'a0 | b0 ¶ b0 second | c0'
 
 	test('should keep the cells when Backspace is pressed at the start of the first paragraph of a cell', async () => {
@@ -234,10 +235,47 @@ describe('deleting at the edge of a table cell that holds several paragraphs', (
 
 		expect(describeDocument(editor)).toEqual(['before', 'a0 | b0b0 second | c0', 'after text'])
 	})
+
+	// slate-react deletes a selected void with deleteBackward('block') for both Backspace and Delete.
+	test.each(['character', 'block'] as const)('should remove a void block at the start of a cell on deleteBackward(%p)', async unit => {
+		const { editor } = await renderRow([{ type: 'divider', children: [{ text: '' }] }, paragraph('b0')])
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 1, 0, 0], offset: 0 })
+			editor.deleteBackward(unit)
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', 'a0 | b0 | c0', 'after text'])
+	})
+
+	test('should remove a void block at the end of a cell on deleteForward', async () => {
+		const { editor } = await renderRow([paragraph('b0'), { type: 'divider', children: [{ text: '' }] }])
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 1, 1, 0], offset: 0 })
+			editor.deleteForward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', 'a0 | b0 | c0', 'after text'])
+	})
+
+	test('should drop the numbering of a paragraph at the start of a cell on Backspace', async () => {
+		const { editor } = await renderRow([{ type: paragraphElementType, isNumbered: true, children: [{ text: 'b0' }] }, paragraph('b0 second')])
+		act(() => {
+			Transforms.select(editor, { path: [1, 0, 1, 0, 0], offset: 0 })
+			editor.deleteBackward('character')
+		})
+
+		expect(describeDocument(editor)).toEqual(['before', cellWithParagraphs, 'after text'])
+		expect(SlateNode.get(editor, [1, 0, 1, 0])).toEqual(paragraph('b0'))
+	})
 })
 
-describe('pressing Enter in a block with a reference that holds bare text', () => {
-	test('should delete the selected text before splitting the block', async () => {
+const describeNoteBlocks = (editor: Editor): string[] => {
+	const note = editor.children[1]
+	return SlateElement.isElement(note) ? note.children.map(child => SlateNode.string(child)) : []
+}
+
+describe('pressing Enter over a selection in a block with a reference', () => {
+	test('should delete the selected text before splitting a block that holds bare text', async () => {
 		const { editor } = await renderEditor([
 			paragraph('before'),
 			{ type: 'note', referenceId: noteReferenceId, children: [{ text: 'note text' }] },
@@ -248,8 +286,21 @@ describe('pressing Enter in a block with a reference that holds bare text', () =
 			editor.insertBreak()
 		})
 
-		const note = editor.children[1]
-		expect(SlateElement.isElement(note) ? note.children.map(child => SlateNode.string(child)) : []).toEqual(['note', 'xt'])
+		expect(describeNoteBlocks(editor)).toEqual(['note', 'xt'])
 		expect(editor.selection).toEqual({ anchor: { path: [1, 1, 0], offset: 0 }, focus: { path: [1, 1, 0], offset: 0 } })
+	})
+
+	test('should split at the caret when the deleted selection spans two paragraphs of the block', async () => {
+		const { editor } = await renderEditor([
+			paragraph('before'),
+			{ type: 'note', referenceId: noteReferenceId, children: [paragraph('ab'), paragraph('cd')] },
+			paragraph('after text'),
+		])
+		act(() => {
+			Transforms.select(editor, { anchor: { path: [1, 0, 0], offset: 1 }, focus: { path: [1, 1, 0], offset: 1 } })
+			editor.insertBreak()
+		})
+
+		expect(describeNoteBlocks(editor)).toEqual(['a', 'd'])
 	})
 })
