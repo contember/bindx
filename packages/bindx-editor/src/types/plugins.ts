@@ -19,6 +19,8 @@ export interface EditorElementPlugin<T extends Element> {
 	isInline?: boolean
 	isVoid?: boolean | ((args: { element: T; editor: Editor }) => boolean)
 	canContainAnyBlocks?: boolean
+	// Backspace in an empty block after a void never removes the top-level block from inside it (a table cell).
+	isDeleteBoundary?: boolean
 	toggleElement?: (args: { editor: Editor; suchThat?: Partial<T> }) => void
 	acceptsAttributes?: (args: { editor: Editor; suchThat: Partial<T> }) => boolean
 }

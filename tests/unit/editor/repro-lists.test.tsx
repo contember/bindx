@@ -160,4 +160,34 @@ describe('S3 — lists', () => {
 		expect(nested).toBeDefined()
 		expect(nested!.children).toHaveLength(1)
 	})
+
+	// Backspace in an empty block right after a void removes the empty block, not the void.
+	const after = { type: paragraphElementType, children: [{ text: 'after' }] }
+	const pressBackspaceInEmptyListAfterVoid = (itemIndex: number): Editor['children'] => {
+		const editor = buildEditor()
+		editor.registerElement({ type: 'divider', isVoid: true, render: ({ children }) => children })
+		editor.children = [
+			{ type: 'divider', children: [{ text: '' }] },
+			{ type: unorderedListElementType, children: [
+				{ type: listItemElementType, children: [{ text: '' }] },
+				{ type: listItemElementType, children: [{ text: '' }] },
+			] },
+			after,
+		]
+		Transforms.select(editor, { path: [1, itemIndex, 0], offset: 0 })
+		editor.deleteBackward('character')
+		return editor.children
+	}
+
+	test('Backspace in the first item of an empty list right after a void removes the list and keeps the void', () => {
+		expect(pressBackspaceInEmptyListAfterVoid(0)).toEqual([{ type: 'divider', children: [{ text: '' }] }, after])
+	})
+
+	test('Backspace in the second empty item of a list right after a void removes only that item', () => {
+		expect(pressBackspaceInEmptyListAfterVoid(1)).toEqual([
+			{ type: 'divider', children: [{ text: '' }] },
+			{ type: unorderedListElementType, children: [{ type: listItemElementType, children: [{ text: '' }] }] },
+			after,
+		])
+	})
 })

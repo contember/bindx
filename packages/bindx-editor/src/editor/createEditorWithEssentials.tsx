@@ -18,6 +18,34 @@ export const createEditorWithEssentials = ({ defaultElementType }: { defaultElem
 	const elements = new Map<string, EditorElementPlugin<any>>()
 	const marks = new Map<string, EditorMarkPlugin>()
 
+	// Backspace in an empty top-level block right after a void removes the block instead of the void. The caret must
+	// be in the block's first leaf block, and not inside a delete boundary, which keeps its container (a table).
+	const removeEmptyBlockAfterVoid = (): boolean => {
+		const selection = editor.selection
+		if (!selection || !SlateRange.isCollapsed(selection)) {
+			return false
+		}
+		const topPath = selection.focus.path.slice(0, 1)
+		const [node] = Editor.node(editor, topPath)
+		if (!SlateElement.isElement(node) || SlateNode.string(node) !== '') {
+			return false
+		}
+		const caretBlock = BindxEditor.closestBlockEntry(editor)
+		const firstBlock = BindxEditor.closestBlockEntry(editor, { at: Editor.start(editor, topPath) })
+		if (!caretBlock || !firstBlock || !Path.equals(caretBlock[1], firstBlock[1])) {
+			return false
+		}
+		if (Editor.above(editor, { match: ancestor => SlateElement.isElement(ancestor) && elements.get(ancestor.type)?.isDeleteBoundary === true })) {
+			return false
+		}
+		const previous = Editor.previous(editor, { at: topPath, voids: true })
+		if (!previous || !SlateElement.isElement(previous[0]) || !editor.isVoid(previous[0])) {
+			return false
+		}
+		editor.apply({ type: 'remove_node', path: topPath, node })
+		return true
+	}
+
 	Object.assign<Editor, Partial<Editor>>(editor, {
 		slate: Slate,
 		formatVersion: 1,
@@ -217,30 +245,9 @@ export const createEditorWithEssentials = ({ defaultElementType }: { defaultElem
 		},
 
 		deleteBackward: unit => {
-			const selection = editor.selection
-
-			if (selection && SlateRange.isCollapsed(selection)) {
-				const [node, nodePath] = Editor.node(editor, [selection.focus.path[0]!])
-				if (SlateElement.isElement(node) && SlateNode.string(node) === '') {
-					const previous = Editor.previous(editor, {
-						at: nodePath,
-						voids: true,
-					})
-
-					if (previous) {
-						const [previousNode] = previous
-						if (SlateElement.isElement(previousNode) && editor.isVoid(previousNode)) {
-							editor.apply({
-								type: 'remove_node',
-								path: nodePath,
-								node,
-							})
-							return
-						}
-					}
-				}
+			if (!removeEmptyBlockAfterVoid()) {
+				deleteBackward(unit)
 			}
-			deleteBackward(unit)
 		},
 	})
 
