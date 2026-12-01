@@ -18,6 +18,19 @@ export const createEditorWithEssentials = ({ defaultElementType }: { defaultElem
 	const elements = new Map<string, EditorElementPlugin<any>>()
 	const marks = new Map<string, EditorMarkPlugin>()
 
+	// A void holds no text, so a block holding one (a divider in a note) is not empty either.
+	const isEmptyBlock = (block: SlateElement): boolean => {
+		if (SlateNode.string(block) !== '') {
+			return false
+		}
+		for (const [descendant] of SlateNode.descendants(block)) {
+			if (SlateElement.isElement(descendant) && editor.isVoid(descendant)) {
+				return false
+			}
+		}
+		return true
+	}
+
 	// Backspace in an empty top-level block right after a void removes the block instead of the void. The caret must
 	// be in the block's first leaf block, and not inside a delete boundary, which keeps its container (a table).
 	const removeEmptyBlockAfterVoid = (): boolean => {
@@ -27,7 +40,7 @@ export const createEditorWithEssentials = ({ defaultElementType }: { defaultElem
 		}
 		const topPath = selection.focus.path.slice(0, 1)
 		const [node] = Editor.node(editor, topPath)
-		if (!SlateElement.isElement(node) || SlateNode.string(node) !== '') {
+		if (!SlateElement.isElement(node) || !isEmptyBlock(node)) {
 			return false
 		}
 		const caretBlock = BindxEditor.closestBlockEntry(editor)
