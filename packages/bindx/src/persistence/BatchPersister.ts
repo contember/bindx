@@ -231,22 +231,25 @@ export class BatchPersister {
 		const collector = this.mutationCollector instanceof MutationCollector
 			? this.mutationCollector.forkSession()
 			: this.mutationCollector
+		let result: PersistenceResult
 		try {
-			const result = await this.executePersist(sortedEntities, scope, options, updateMode, collector)
+			result = await this.executePersist(sortedEntities, scope, options, updateMode, collector)
 			const callbackOutcomes = [...result.results, ...(this.nestedOutcomes.get(result) ?? [])]
 			this.emitPersistOutcome(this.eventOutcomes.get(result) ?? callbackOutcomes)
 			for (const entry of callbackOutcomes) options?.onEntityPersisted?.(entry)
-			if (!result.success || !(collector instanceof MutationCollector)) return result
-			return await this.persistDeferredRelations(collector.getDeferredRelationFields(), result, options)
 		} catch (error) {
 			this.emitPersistFailed(sortedEntities, toError(error))
 			throw error
 		}
+		// Outside the try: the entities above are committed, a failing follow-up reports only its own.
+		if (!result.success || !(collector instanceof MutationCollector)) return result
+		return await this.persistDeferredRelations(collector.getDeferredRelationFields(), result, options)
 	}
 
 	/**
 	 * Sends what a nested create could not carry (see {@link MutationCollector.getDeferredRelationFields})
 	 * as a persist of each such entity, now that the previous one gave it a server id. Not atomic with it.
+	 * A create deferred this way was already offered to the persisting hooks, and is offered again here.
 	 */
 	private async persistDeferredRelations(
 		fields: readonly DeferredRelationField[],
@@ -639,12 +642,15 @@ export class BatchPersister {
 		}
 		collector.setExcludedEntityKeys(excludedIds)
 		collector.setVetoedEntityKeys(vetoedEntityKeys)
-		this.collectMutations(entities, scope, collector)
+		const collected = this.collectMutations(entities, scope, collector)
 
 		// A create nested in another entity's mutation is not sent on its own. The others are
 		// collected again alone, so the session holds only what the sent mutations carry.
 		const nestedAnywhere = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
 		const sentAlone = entities.filter(entity => !(entity.changeType === 'create' && nestedAnywhere.has(entityIdentityKey(entity.entityType, entity.entityId))))
+		if (sentAlone.length === entities.length) {
+			return { mutations: orderClientPrimaryCreates(collected, collector.getClientPrimaryKeys()), deferred: [] }
+		}
 		collector.setExcludedEntityKeys(excludedIds)
 		const mutations = this.collectMutations(sentAlone, scope, collector)
 		const nestedInSent = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))

@@ -13,6 +13,7 @@ import {
 	SnapshotStore,
 	addToList,
 	connectRelation,
+	setField,
 } from '@contember/bindx'
 import { schemaNamesToDef } from '@contember/bindx-react'
 import { type AdapterCall, MiniEngine, createEngineAdapter, schema } from './miniContemberEngine.js'
@@ -84,6 +85,46 @@ describe('a create nested through the inverse side of a relation', () => {
 		expect(engine.rows.size).toBe(1)
 		expect(store.existsOnServer('Section', kid)).toBe(false)
 		expect(store.getHasMany('Section', mid, 'children')?.plannedAdditions.get(kid)).toBe('created')
+	})
+
+	test('should keep the first mutation and leave the deferred child pending when the follow-up fails', async () => {
+		const mid = newSection('Mid')
+		const kid = newSection('BAD')
+		dispatcher.dispatch(addToList('Section', mid, 'children', 'Section', kid))
+		const leaf = newSection('Leaf')
+		dispatcher.dispatch(connectRelation('Section', leaf, 'parent', mid, 'Section'))
+
+		const result = await persister.persistAll()
+
+		expect(result.success).toBe(false)
+		expect(calls).toHaveLength(2)
+		expect(rowNamed('Leaf').parent).toBe(rowNamed('Mid').id)
+		expect(store.existsOnServer('Section', kid)).toBe(false)
+		expect(store.getPersistedId('Section', mid)).toBe(rowNamed('Mid').id)
+
+		dispatcher.dispatch(setField('Section', kid, ['name'], 'Kid'))
+		const retry = await persister.persistAll()
+
+		expect(retry.success).toBe(true)
+		expect(rowNamed('Kid').parent).toBe(rowNamed('Mid').id)
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+
+	test('should create the deferred child with its has-one back to the new parent set on both sides', async () => {
+		const mid = newSection('Mid')
+		const kid = newSection('Kid')
+		dispatcher.dispatch(addToList('Section', mid, 'children', 'Section', kid))
+		dispatcher.dispatch(connectRelation('Section', kid, 'parent', mid, 'Section'))
+		const leaf = newSection('Leaf')
+		dispatcher.dispatch(connectRelation('Section', leaf, 'parent', mid, 'Section'))
+
+		const result = await persister.persistAll()
+
+		expect(result.results.filter(item => !item.success).map(item => item.error?.message)).toEqual([])
+		expect(calls).toHaveLength(2)
+		expect(rowNamed('Leaf').parent).toBe(rowNamed('Mid').id)
+		expect(rowNamed('Kid').parent).toBe(rowNamed('Mid').id)
+		expect((await persister.persistAll()).results).toEqual([])
 	})
 
 	test('should create a list item whose has-one names the list owner in the owner\'s mutation alone', async () => {
