@@ -822,6 +822,8 @@ export class MutationCollector implements MutationDataCollector {
 					this.suppressRelationItem(entityType, entityId, fieldName, removedId)
 					continue
 				}
+				const released = targetType ? this.collectDeletesOfDeletedRow(targetType, removedId) : null
+				if (released) operations.push({ update: { by: { id: removedId }, data: released }, alias: removedId })
 				operations.push({ delete: { id: removedId }, alias: removedId })
 				removals.push({ itemId: removedId, type: 'delete' })
 			} else {
@@ -919,6 +921,22 @@ export class MutationCollector implements MutationDataCollector {
 			this._hasManyChanges.push({ entityType, entityId, fieldName, additions, removals, joinedItemIds })
 		}
 		return operations.length > 0 ? operations : null
+	}
+
+	/**
+	 * Has-one deletes recorded on a row that goes out as a nested `delete`. That op carries no
+	 * data and deleting the row leaves its has-one targets in place, so they are sent as an
+	 * `update` of the row placed before its `delete` (Contember runs list ops in order).
+	 */
+	private collectDeletesOfDeletedRow(entityType: string, entityId: string): Record<string, unknown> | null {
+		const data: Record<string, unknown> = {}
+		for (const fieldName of this.schemaProvider.getRelationFields(entityType)) {
+			if (this.schemaProvider.getRelationType(entityType, fieldName) !== 'hasOne') continue
+			if (this.store.getRelation(entityType, entityId, fieldName)?.state !== 'deleted') continue
+			const operation = this.collectHasOneOperation(entityType, entityId, fieldName)
+			if (operation !== null) data[fieldName] = operation
+		}
+		return Object.keys(data).length > 0 ? data : null
 	}
 
 	/**
