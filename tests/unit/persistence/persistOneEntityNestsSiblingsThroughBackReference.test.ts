@@ -1,4 +1,4 @@
-// Regression test for <issue-url — filled in after Step 7>
+// Regression test for https://github.com/contember/bindx/issues/201
 import { beforeEach, describe, expect, test } from 'bun:test'
 import {
 	ActionDispatcher,
@@ -103,5 +103,52 @@ describe('persisting one entity of a has-many list', () => {
 		expect(calls).toHaveLength(1)
 		expect(calls[0]?.entityId).toBe('att-a')
 		expect(calls[0]?.changes).toEqual({ displayOrder: 1 })
+	})
+
+	test('should leave the sibling dirty and send it by its own persist', async () => {
+		store.setFieldValue('Attachment', 'att-a', ['displayOrder'], 1)
+		store.setFieldValue('Attachment', 'att-b', ['displayOrder'], 0)
+
+		await persister.persist('Attachment', 'att-a')
+
+		expect(store.getDirtyFields('Attachment', 'att-a')).toEqual([])
+		expect(store.getDirtyFields('Attachment', 'att-b')).toEqual(['displayOrder'])
+
+		const result = await persister.persist('Attachment', 'att-b')
+
+		expect(result.success).toBe(true)
+		expect(calls.map(call => [call.entityId, call.changes])).toEqual([
+			['att-a', { displayOrder: 1 }],
+			['att-b', { displayOrder: 0 }],
+		])
+		expect(store.getDirtyFields('Attachment', 'att-b')).toEqual([])
+	})
+
+	test('should still send the parent\'s own changes through the has-one, without its inverse side', async () => {
+		store.setFieldValue('Session', 'session-1', ['title'], 'Renamed')
+		store.setFieldValue('Attachment', 'att-a', ['displayOrder'], 1)
+		store.setFieldValue('Attachment', 'att-b', ['displayOrder'], 0)
+
+		await persister.persist('Attachment', 'att-a')
+
+		expect(calls.map(call => call.changes)).toEqual([
+			{ displayOrder: 1, session: { update: { title: 'Renamed' } } },
+		])
+		expect(store.getDirtyFields('Session', 'session-1')).toEqual([])
+		expect(store.getDirtyFields('Attachment', 'att-b')).toEqual(['displayOrder'])
+	})
+
+	test('should leave an item added to the parent\'s list pending for the parent\'s own persist', async () => {
+		store.setFieldValue('Session', 'session-1', ['title'], 'Renamed')
+		store.setFieldValue('Attachment', 'att-a', ['displayOrder'], 1)
+		const added = store.createEntity('Attachment', { displayOrder: 2 })
+		store.addToHasMany('Session', 'session-1', 'attachments', added)
+
+		await persister.persist('Attachment', 'att-a')
+
+		expect(calls.map(call => call.changes)).toEqual([
+			{ displayOrder: 1, session: { update: { title: 'Renamed' } } },
+		])
+		expect(store.getHasMany('Session', 'session-1', 'attachments')?.plannedAdditions.get(added)).toBe('created')
 	})
 })
