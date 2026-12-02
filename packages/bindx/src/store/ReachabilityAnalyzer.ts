@@ -58,21 +58,27 @@ export class ReachabilityAnalyzer {
 	}
 
 	/**
-	 * Whether an entity is reachable from a root without passing through {@link excludedKey}.
-	 * Walks the live edges up from the entity, so it visits only its ancestors.
+	 * Whether an entity is reachable from a root only through {@link throughKey}: it has that
+	 * entity among its ancestors and no other path up to a root. Walks the live edges up from
+	 * the entity, so it visits only its ancestors.
 	 */
-	isReachableWithout(key: string, excludedKey: string): boolean {
-		const visited = new Set<string>([excludedKey])
+	isReachableOnlyThrough(key: string, throughKey: string): boolean {
+		const visited = new Set<string>()
 		const stack = [key]
+		let passesThrough = false
 		for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
 			if (visited.has(current)) continue
 			visited.add(current)
-			if (this.isSeed(current)) return true
+			if (current === throughKey) {
+				passesThrough = true
+				continue
+			}
+			if (this.isSeed(current)) return false
 			const id = this.entitySnapshots.get(current)?.id
 			if (id === undefined) continue
 			for (const parentKey of this.relations.getParentKeysForChild(id)) stack.push(parentKey)
 		}
-		return false
+		return passesThrough
 	}
 
 	/** Where {@link walk} starts: server entities, in-flight entities and registered top-level creates. */

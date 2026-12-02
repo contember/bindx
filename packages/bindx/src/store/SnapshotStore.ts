@@ -1165,7 +1165,7 @@ export class SnapshotStore implements SnapshotVersionBumper, JournalTarget {
 	registerParentChild(parentType: string, parentId: string, childType: string, childId: string): void {
 		const childKey = this.getEntityKey(childType, childId)
 		if (!this.roots.has(childKey)) return
-		if (!this.reachability.isReachableWithout(this.getEntityKey(parentType, parentId), childKey)) return
+		if (this.reachability.isReachableOnlyThrough(this.getEntityKey(parentType, parentId), childKey)) return
 		// Capture the child's root membership before it is dropped, so undoing the
 		// connect/add that anchored it restores it as a reachable create.
 		this.recordExistingEntity(childKey)

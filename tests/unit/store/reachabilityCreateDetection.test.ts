@@ -150,6 +150,16 @@ describe('reachability create detection', () => {
 		expect(createIds()).toEqual(pairs.flat().sort())
 	})
 
+	test('a created child anchored under a detached created parent is no create', () => {
+		const parent = store.createEntity('Author', { name: 'detached' })
+		store.unregisterRootEntity('Author', parent)
+		const child = store.createEntity('Article', { title: 'new' })
+		store.addToHasMany('Author', parent, 'articles', child)
+		store.registerParentChild('Author', parent, 'Article', child)
+
+		expect(creates()).toEqual([])
+	})
+
 	test('server entity edits and deletions are unaffected by the create gate', () => {
 		store.setEntityData('Article', 'a-1', { id: 'a-1', title: 'T' }, true)
 		store.setFieldValue('Article', 'a-1', ['title'], 'Edited')
