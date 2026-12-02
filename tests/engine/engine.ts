@@ -5,33 +5,20 @@
 import { ActionDispatcher, BatchPersister, ContemberAdapter, ContemberSchemaMutationAdapter, MutationCollector, SchemaRegistry, SnapshotStore, type SchemaNames } from '@contember/bindx'
 import { ContentClient } from '@contember/bindx-client'
 import { schemaNamesToDef } from '@contember/bindx-react'
+import { GraphQlClient, type GraphQlClientRequestOptions } from '@contember/graphql-client'
 
 const apiUrl = process.env['CONTEMBER_API_URL']
-const apiToken = process.env['CONTEMBER_API_TOKEN'] ?? '0000000000000000000000000000000000000000'
 
 export const isEngineAvailable = apiUrl !== undefined
 
-interface GraphQlResponse<T> {
-	readonly data?: T
-	readonly errors?: readonly { readonly message: string }[]
-}
+const client = new GraphQlClient({
+	url: `${apiUrl}/content/example/live`,
+	apiToken: process.env['CONTEMBER_API_TOKEN'] ?? '0000000000000000000000000000000000000000',
+})
 
-async function post<T>(query: string, variables?: unknown): Promise<GraphQlResponse<T>> {
-	const response = await fetch(`${apiUrl}/content/example/live`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', authorization: `Bearer ${apiToken}` },
-		body: JSON.stringify({ query, variables }),
-	})
-	// The response body is the engine's GraphQL envelope.
-	const body: GraphQlResponse<T> = await response.json()
-	return body
-}
-
-/** Runs a query against the engine and fails on any GraphQL error. */
+/** Runs a query against the engine; a GraphQL error throws. */
 export async function query<T>(text: string): Promise<T> {
-	const body = await post<T>(text)
-	if (body.errors || body.data === undefined) throw new Error(body.errors?.map(error => error.message).join('; ') ?? 'No data')
-	return body.data
+	return await client.execute<T>(text)
 }
 
 export interface EngineSession {
@@ -44,18 +31,16 @@ export interface EngineSession {
 
 export function createEngineSession(schemaNames: SchemaNames): EngineSession {
 	const mutations: unknown[] = []
-	const client = {
-		async execute<T>(text: string, options?: { readonly variables?: unknown }): Promise<T> {
+	const recordingClient = {
+		async execute<T>(text: string, options?: GraphQlClientRequestOptions): Promise<T> {
 			if (text.trimStart().startsWith('mutation')) mutations.push(options?.variables)
-			const body = await post<T>(text, options?.variables)
-			if (body.errors || body.data === undefined) throw new Error(body.errors?.map(error => error.message).join('; ') ?? 'No data')
-			return body.data
+			return await client.execute<T>(text, options)
 		},
 	}
 	const registry = new SchemaRegistry(schemaNamesToDef(schemaNames))
 	const store = new SnapshotStore()
 	const dispatcher = new ActionDispatcher(store)
-	const persister = new BatchPersister(new ContemberAdapter(new ContentClient(client), registry, client), store, dispatcher, {
+	const persister = new BatchPersister(new ContemberAdapter(new ContentClient(recordingClient), registry, recordingClient), store, dispatcher, {
 		mutationCollector: new MutationCollector(store, new ContemberSchemaMutationAdapter(schemaNames)),
 		schema: registry,
 	})
