@@ -1159,7 +1159,8 @@ export class SnapshotStore implements SnapshotVersionBumper, JournalTarget {
 	 * root-unregister stays centralized in one place.
 	 *
 	 * A parent reachable only through the child closes a cycle of creates (a new item
-	 * whose has-one points back at its new owner); the child then stays a root.
+	 * whose has-one points back at its new owner); the child then stays a root. The
+	 * choice is made here, once; later changes to the parent's anchors do not revisit it.
 	 */
 	registerParentChild(parentType: string, parentId: string, childType: string, childId: string): void {
 		const childKey = this.getEntityKey(childType, childId)

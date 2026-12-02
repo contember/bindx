@@ -64,8 +64,7 @@ export class ReachabilityAnalyzer {
 	isReachableWithout(key: string, excludedKey: string): boolean {
 		const visited = new Set<string>([excludedKey])
 		const stack = [key]
-		while (stack.length > 0) {
-			const current = stack.pop()!
+		for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
 			if (visited.has(current)) continue
 			visited.add(current)
 			if (this.isSeed(current)) return true
@@ -76,9 +75,10 @@ export class ReachabilityAnalyzer {
 		return false
 	}
 
-	/** A walk starts at server entities, in-flight entities and registered top-level creates. */
+	/** Where {@link walk} starts: server entities, in-flight entities and registered top-level creates. */
 	private isSeed(key: string): boolean {
-		return this.meta.existsOnServer(key) || this.meta.isPersisting(key) || (this.roots.has(key) && this.entitySnapshots.has(key))
+		if (!this.entitySnapshots.has(key)) return false
+		return this.meta.existsOnServer(key) || this.meta.isPersisting(key) || this.roots.has(key)
 	}
 
 	/**
