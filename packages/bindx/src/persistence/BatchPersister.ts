@@ -19,7 +19,7 @@ import { setPersisting, resetEntity, addFieldError, addEntityError, addRelationE
 import { type ContemberMutationResult } from '../errors/pathMapper.js'
 import { resolveAllErrors } from '../errors/errorPathResolver.js'
 import { createServerError } from '../errors/types.js'
-import { MutationCollector } from './MutationCollector.js'
+import { type DeferredRelationField, MutationCollector } from './MutationCollector.js'
 import { type SharedCreate, SharedCreateError } from './sharedCreates.js'
 import { ClientPrimaryOrderError, orderClientPrimaryCreates } from './orderClientPrimaryCreates.js'
 import type { EntityPersistedEvent, EntityPersistFailedEvent, EntityPersistingEvent } from '../events/types.js'
@@ -236,11 +236,32 @@ export class BatchPersister {
 			const callbackOutcomes = [...result.results, ...(this.nestedOutcomes.get(result) ?? [])]
 			this.emitPersistOutcome(this.eventOutcomes.get(result) ?? callbackOutcomes)
 			for (const entry of callbackOutcomes) options?.onEntityPersisted?.(entry)
-			return result
+			if (!result.success || !(collector instanceof MutationCollector)) return result
+			return await this.persistDeferredRelations(collector.getDeferredRelationFields(), result, options)
 		} catch (error) {
 			this.emitPersistFailed(sortedEntities, toError(error))
 			throw error
 		}
+	}
+
+	/**
+	 * Sends what a nested create could not carry (see {@link MutationCollector.getDeferredRelationFields})
+	 * as a persist of each such entity, now that the previous one gave it a server id. Not atomic with it.
+	 */
+	private async persistDeferredRelations(
+		fields: readonly DeferredRelationField[],
+		previous: PersistenceResult,
+		options: BatchPersistOptions | undefined,
+	): Promise<PersistenceResult> {
+		let result = previous
+		const owners = new Map(fields.map(field => [entityIdentityKey(field.entityType, field.entityId), field]))
+		for (const owner of owners.values()) {
+			const persistedId = isTempId(owner.entityId) ? this.store.getPersistedId(owner.entityType, owner.entityId) : owner.entityId
+			if (persistedId === null) continue
+			const followUp = await this.persistScope({ type: 'entity', entityType: owner.entityType, entityId: persistedId }, options)
+			result = mergePersistenceResults(result, followUp)
+		}
+		return result
 	}
 
 	/**
@@ -287,8 +308,9 @@ export class BatchPersister {
 				const topLevel = sortedEntities.filter(entity => accepted.has(entityIdentityKey(entity.entityType, entity.entityId)))
 				const vetoedKeys = new Set(vetoed.keys())
 				let mutations: TransactionMutation[]
+				let deferred: readonly DirtyEntity[]
 				try {
-					mutations = this.buildMutations(topLevel, vetoedKeys, scope, collector)
+					({ mutations, deferred } = this.buildMutations(topLevel, vetoedKeys, scope, collector))
 					if (collector instanceof MutationCollector) {
 						const replan = collector.dropStaleSharedCreatePlans()
 						const shared = collector.getUnplannedSharedCreates()
@@ -320,7 +342,11 @@ export class BatchPersister {
 					continue
 				}
 
-				const executionEntities = [...accepted.values()].filter(entity => initialKeys.has(entityIdentityKey(entity.entityType, entity.entityId)))
+				const deferredKeys = new Set(deferred.map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
+				const executionEntities = [...accepted.values()].filter(entity => {
+					const key = entityIdentityKey(entity.entityType, entity.entityId)
+					return initialKeys.has(key) && !deferredKeys.has(key)
+				})
 				execution = createPersistExecution(
 					this.store,
 					mutations,
@@ -598,21 +624,43 @@ export class BatchPersister {
 		vetoedEntityKeys: ReadonlySet<string>,
 		scope: PersistScope,
 		collector: MutationDataCollector | undefined,
-	): TransactionMutation[] {
+	): BuiltMutations {
+		if (!(collector instanceof MutationCollector)) {
+			return { mutations: this.collectMutations(entities, scope, collector), deferred: [] }
+		}
 		// Exclude only non-create entities from nesting —
 		// new entities should be nested inside their parent's mutation
 		// to maintain correct relation connections without transaction support.
 		// Vetoed entities are kept apart: an excluded entity still has its parent-side
 		// delete emitted, a vetoed one must not be written at all.
-		if (collector instanceof MutationCollector) {
-			const excludedIds = new Set<string>()
-			for (const entity of entities) {
-				if (entity.changeType !== 'create') excludedIds.add(entityIdentityKey(entity.entityType, entity.entityId))
-			}
-			collector.setExcludedEntityKeys(excludedIds)
-			collector.setVetoedEntityKeys(vetoedEntityKeys)
+		const excludedIds = new Set<string>()
+		for (const entity of entities) {
+			if (entity.changeType !== 'create') excludedIds.add(entityIdentityKey(entity.entityType, entity.entityId))
 		}
+		collector.setExcludedEntityKeys(excludedIds)
+		collector.setVetoedEntityKeys(vetoedEntityKeys)
+		this.collectMutations(entities, scope, collector)
 
+		// A create nested in another entity's mutation is not sent on its own. The others are
+		// collected again alone, so the session holds only what the sent mutations carry.
+		const nestedAnywhere = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
+		const sentAlone = entities.filter(entity => !(entity.changeType === 'create' && nestedAnywhere.has(entityIdentityKey(entity.entityType, entity.entityId))))
+		collector.setExcludedEntityKeys(excludedIds)
+		const mutations = this.collectMutations(sentAlone, scope, collector)
+		const nestedInSent = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
+		// Nested only in a create that is itself nested through the field Contember leaves out: it waits for its parent's id.
+		const deferred = entities.filter(entity => {
+			const key = entityIdentityKey(entity.entityType, entity.entityId)
+			return entity.changeType === 'create' && nestedAnywhere.has(key) && !nestedInSent.has(key)
+		})
+		return { mutations: orderClientPrimaryCreates(mutations, collector.getClientPrimaryKeys()), deferred }
+	}
+
+	private collectMutations(
+		entities: readonly DirtyEntity[],
+		scope: PersistScope,
+		collector: MutationDataCollector | undefined,
+	): TransactionMutation[] {
 		const mutations: TransactionMutation[] = []
 
 		for (const entity of entities) {
@@ -655,14 +703,6 @@ export class BatchPersister {
 					data,
 				})
 			}
-		}
-
-		// Remove standalone create mutations for entities that were included
-		// as nested inline creates inside another entity's mutation.
-		if (collector instanceof MutationCollector) {
-			const nestedKeys = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
-			const standalone = mutations.filter(m => !(m.operation === 'create' && nestedKeys.has(entityIdentityKey(m.entityType, m.entityId))))
-			return orderClientPrimaryCreates(standalone, collector.getClientPrimaryKeys())
 		}
 
 		return mutations
@@ -1837,6 +1877,22 @@ function listJoinersOf(
 		}
 	}
 	return byList
+}
+
+/** The mutations to send, and the creates that wait for a parent created in them (see {@link MutationCollector.getDeferredRelationFields}). */
+interface BuiltMutations {
+	readonly mutations: TransactionMutation[]
+	readonly deferred: readonly DirtyEntity[]
+}
+
+function mergePersistenceResults(first: PersistenceResult, second: PersistenceResult): PersistenceResult {
+	return {
+		success: first.success && second.success,
+		results: [...first.results, ...second.results],
+		successCount: first.successCount + second.successCount,
+		failedCount: first.failedCount + second.failedCount,
+		skippedCount: first.skippedCount + second.skippedCount,
+	}
 }
 
 function emptyPersistenceResult(): PersistenceResult {
