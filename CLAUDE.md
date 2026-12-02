@@ -14,8 +14,11 @@ bun run build
 # Type check (tsrs --build); use this, not `npx tsc` or `tsc --build`
 bun run typecheck
 
-# Run all tests (everything except tests/browser, which needs a live playground)
+# Run all tests (everything except tests/browser, which needs a live playground, and tests/engine)
 bun run test
+
+# Persistence against a real Contember engine running the example project (CI: browser-test job)
+CONTEMBER_API_URL=http://localhost:1581 bun run test:engine
 
 # Run a specific test file
 bun test tests/useEntity.test.tsx

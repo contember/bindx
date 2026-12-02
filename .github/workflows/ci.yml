@@ -146,6 +146,13 @@ jobs:
             migrations:execute --yes
           CONTEMBER_API_URL=http://localhost:1581 CONTEMBER_API_TOKEN=0000000000000000000000000000000000000000 bun run packages/example/seed.ts
 
+      # Persistence against the real engine (tests/engine), before the playground writes to it
+      - name: Engine tests
+        run: bun run test:engine
+        env:
+          CONTEMBER_API_URL: http://localhost:1581
+          CONTEMBER_API_TOKEN: "0000000000000000000000000000000000000000"
+
       # Start playground
       - name: Start playground
         run: |
