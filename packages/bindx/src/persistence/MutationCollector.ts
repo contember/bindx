@@ -65,6 +65,17 @@ export interface CollectedNestedCreate {
 	readonly knownServerIds: readonly string[]
 }
 
+interface OmittedField {
+	readonly fieldName: string
+	readonly parentId: string
+}
+
+export interface DeferredRelationField {
+	readonly entityType: string
+	readonly entityId: string
+	readonly fieldName: string
+}
+
 export interface CollectedNestedUpdate {
 	readonly parentEntityType: string
 	readonly parentEntityId: string
@@ -106,6 +117,7 @@ export class MutationCollector implements MutationDataCollector {
 	private readonly _relationFields = new Map<string, CollectedRelationField>()
 	private readonly _nestedCreates: CollectedNestedCreate[] = []
 	private readonly _nestedUpdates: CollectedNestedUpdate[] = []
+	private readonly _deferredRelationFields: DeferredRelationField[] = []
 	/**
 	 * Entities whose data collection is still on the stack. A schema may point two
 	 * hasOne relations back at each other (`page.publishedRevision` ↔ `revision.page`),
@@ -149,6 +161,7 @@ export class MutationCollector implements MutationDataCollector {
 		this._relationFields.clear()
 		this._nestedCreates.length = 0
 		this._nestedUpdates.length = 0
+		this._deferredRelationFields.length = 0
 		this._collecting.clear()
 		this._createSites.clear()
 	}
@@ -205,6 +218,15 @@ export class MutationCollector implements MutationDataCollector {
 
 	getCollectedNestedCreates(): readonly CollectedNestedCreate[] {
 		return this._nestedCreates
+	}
+
+	/**
+	 * Relations of entities created nested that the nested input could not carry: the field
+	 * the create is nested through, which Contember leaves out (`…Without<Field>CreateInput`).
+	 * They stay pending and go out with the entity's own persist once it has a server id.
+	 */
+	getDeferredRelationFields(): readonly DeferredRelationField[] {
+		return this._deferredRelationFields
 	}
 
 	getCollectedNestedUpdates(): readonly CollectedNestedUpdate[] {
@@ -449,6 +471,15 @@ export class MutationCollector implements MutationDataCollector {
 		entityType: string,
 		entityId: string,
 	): Record<string, unknown> | null {
+		return this.collectEntityCreate(entityType, entityId, undefined)
+	}
+
+	/** `omitted` is the field the create is nested through (as in {@link collectEntityUpdate}) and the entity it is nested in. */
+	private collectEntityCreate(
+		entityType: string,
+		entityId: string,
+		omitted: OmittedField | undefined,
+	): Record<string, unknown> | null {
 		const snapshot = this.store.getEntitySnapshot(entityType, entityId)
 		if (!snapshot) {
 			return null
@@ -464,7 +495,7 @@ export class MutationCollector implements MutationDataCollector {
 		}
 		this._collecting.add(key)
 		try {
-			return this.buildCreateData(entityType, entityId, snapshot)
+			return this.buildCreateData(entityType, entityId, omitted, snapshot)
 		} finally {
 			this._collecting.delete(key)
 		}
@@ -473,6 +504,7 @@ export class MutationCollector implements MutationDataCollector {
 	private buildCreateData(
 		entityType: string,
 		entityId: string,
+		omitted: OmittedField | undefined,
 		snapshot: EntitySnapshot,
 	): Record<string, unknown> | null {
 		const data = snapshot.data as Record<string, unknown>
@@ -506,6 +538,11 @@ export class MutationCollector implements MutationDataCollector {
 		const relationFields = this.schemaProvider.getRelationFields(entityType)
 		for (const fieldName of relationFields) {
 			const relationType = this.schemaProvider.getRelationType(entityType, fieldName)
+			if (fieldName === omitted?.fieldName) {
+				if (relationType === 'hasMany') this.collectOmittedHasMany(entityType, entityId, omitted)
+				else this.collectOmittedHasOne(entityType, entityId, omitted)
+				continue
+			}
 
 			if (relationType === 'hasOne') {
 				const relationOp = this.collectHasOneOperation(entityType, entityId, fieldName)
@@ -679,7 +716,7 @@ export class MutationCollector implements MutationDataCollector {
 								return record({ operation: 'connect', targetId: currentId }, { connect: { id: shared.id } })
 							}
 							this.registerNestedEntity(targetType, currentId)
-							const createData = this.collectCreateData(targetType, currentId)
+							const createData = this.collectEntityCreate(targetType, currentId, this.omittedFieldOf(entityType, entityId, fieldName))
 							this._nestedCreates.push({
 								parentEntityType: entityType,
 								parentEntityId: entityId,
@@ -758,6 +795,48 @@ export class MutationCollector implements MutationDataCollector {
 			default:
 				return null
 		}
+	}
+
+	private omittedFieldOf(parentType: string, parentId: string, fieldName: string): OmittedField | undefined {
+		const inverse = this.schemaProvider.getInverseField(parentType, fieldName)
+		return inverse === undefined ? undefined : { fieldName: inverse, parentId }
+	}
+
+	/**
+	 * The parent the create is nested in joins the list through the nesting, so that addition is
+	 * recorded as sent. Anything else pending on the field is deferred.
+	 */
+	private collectOmittedHasMany(entityType: string, entityId: string, omitted: OmittedField): void {
+		const state = this.store.getHasMany(entityType, entityId, omitted.fieldName)
+		if (state === undefined) return
+		const parentKind = state.plannedAdditions.get(omitted.parentId)
+		if (parentKind !== undefined) {
+			this._hasManyChanges.push({
+				entityType,
+				entityId,
+				fieldName: omitted.fieldName,
+				additions: [{ itemId: omitted.parentId, kind: parentKind }],
+				removals: [],
+				joinedItemIds: [],
+			})
+		}
+		const pendingCount = state.plannedAdditions.size + state.plannedRemovals.size - (parentKind === undefined ? 0 : 1)
+		if (pendingCount > 0) this._deferredRelationFields.push({ entityType, entityId, fieldName: omitted.fieldName })
+	}
+
+	/**
+	 * A has-one back to the parent the create is nested in is made by the nesting, so it is
+	 * recorded as sent. Any other target is deferred.
+	 */
+	private collectOmittedHasOne(entityType: string, entityId: string, omitted: OmittedField): void {
+		const { fieldName, parentId } = omitted
+		const state = this.store.getRelation(entityType, entityId, fieldName)
+		if (state === undefined || state.state !== 'connected' || state.currentId === state.serverId) return
+		if (state.currentId === parentId) {
+			this._hasOneChanges.push({ entityType, entityId, fieldName, transition: { operation: 'connect', targetId: parentId } })
+			return
+		}
+		this._deferredRelationFields.push({ entityType, entityId, fieldName })
 	}
 
 	/**
@@ -854,7 +933,7 @@ export class MutationCollector implements MutationDataCollector {
 					continue
 				}
 				this.registerNestedEntity(targetType, additionId)
-				const createData = this.collectCreateData(targetType, additionId)
+				const createData = this.collectEntityCreate(targetType, additionId, this.omittedFieldOf(entityType, entityId, fieldName))
 				listCreates.push({
 					parentEntityType: entityType,
 					parentEntityId: entityId,

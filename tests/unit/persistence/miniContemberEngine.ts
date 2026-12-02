@@ -3,7 +3,8 @@
  * applies: has-one ops of a row run before the row is written and has-many ops after
  * it, a `connect` must find an existing row, a not-null owning relation must be set,
  * a create may carry its own `id` only when the entity allows a custom primary key,
- * and a failed mutation leaves nothing behind. A value `BAD` is rejected. The response
+ * a nested create has no field for the other side of the relation it is nested through
+ * (`…Without<Field>CreateInput`), and a failed mutation leaves nothing behind. A value `BAD` is rejected. The response
  * echoes the node selection the mutation asked for, the way a real API does.
  */
 import type { BackendAdapter, SchemaNames } from '@contember/bindx'
@@ -93,8 +94,11 @@ export class MiniEngine {
 		this.rows.set(id, { entity, id, values: new Map(Object.entries(values)) })
 	}
 
-	write(entity: string, data: Data, existingId?: string): Row {
+	write(entity: string, data: Data, existingId?: string, nestedThrough?: string): Row {
 		const fields = schema.entities[entity]!.fields
+		if (nestedThrough !== undefined && nestedThrough in data) {
+			throw new Error(`${entity}.${nestedThrough}: field is not defined on a nested create through it`)
+		}
 		let row: Row
 		if (existingId) {
 			row = this.rows.get(existingId)!
@@ -132,7 +136,7 @@ export class MiniEngine {
 
 	private resolveOne(def: Extract<FieldDef, { type: 'one' }>, op: Data): string {
 		const create = op['create']
-		if (isData(create)) return this.write(def.entity, create).id
+		if (isData(create)) return this.write(def.entity, create, undefined, def.inverse).id
 		const connect = op['connect']
 		if (isData(connect)) return this.requireRow(connect['id'])
 		throw new Error('unsupported has-one op')
@@ -143,11 +147,14 @@ export class MiniEngine {
 		const create = op['create']
 		const connect = op['connect']
 		if (def.relationKind === 'oneHasMany' && def.inverse) {
-			if (isData(create)) this.write(def.entity, { ...create, [def.inverse]: { connect: { id: owner.id } } })
+			if (isData(create)) {
+				if (def.inverse in create) throw new Error(`${def.entity}.${def.inverse}: field is not defined on a nested create through it`)
+				this.write(def.entity, { ...create, [def.inverse]: { connect: { id: owner.id } } })
+			}
 			else if (isData(connect)) this.rows.get(this.requireRow(connect['id']))!.values.set(def.inverse, owner.id)
 			return
 		}
-		const targetId = isData(create) ? this.write(def.entity, create).id : isData(connect) ? this.requireRow(connect['id']) : undefined
+		const targetId = isData(create) ? this.write(def.entity, create, undefined, def.inverse).id : isData(connect) ? this.requireRow(connect['id']) : undefined
 		if (targetId) this.junctions.add(`${owner.id}:${field}:${targetId}`)
 	}
 
