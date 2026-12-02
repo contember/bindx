@@ -398,8 +398,8 @@ export class MutationCollector implements MutationDataCollector {
 
 	/**
 	 * `omittedField` is the target-side field of the relation the entity is nested through:
-	 * Contember types that nested input without it (`…Without<Field>UpdateInput`). What it
-	 * holds belongs to existing rows, which stay dirty and go out in their own mutation.
+	 * Contember types that nested input without it (`…Without<Field>UpdateInput`). Its changes
+	 * stay pending for the target's own persist (or `persistAll`).
 	 */
 	private collectEntityUpdate(
 		entityType: string,

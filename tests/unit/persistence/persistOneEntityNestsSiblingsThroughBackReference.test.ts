@@ -152,3 +152,57 @@ describe('persisting one entity of a has-many list', () => {
 		expect(store.getHasMany('Session', 'session-1', 'attachments')?.plannedAdditions.get(added)).toBe('created')
 	})
 })
+
+const oneHasOneSchema: SchemaNames = {
+	entities: {
+		Owner: {
+			name: 'Owner',
+			scalars: ['id', 'name'],
+			fields: {
+				id: { type: 'column' },
+				name: { type: 'column' },
+				profile: { type: 'one', entity: 'Profile', inverse: 'owner' },
+			},
+		},
+		Profile: {
+			name: 'Profile',
+			scalars: ['id', 'bio'],
+			fields: {
+				id: { type: 'column' },
+				bio: { type: 'column' },
+				owner: { type: 'one', entity: 'Owner', inverse: 'profile' },
+			},
+		},
+	},
+	enums: {},
+}
+
+describe('persisting one side of a one-has-one relation', () => {
+	test('should nest the other side\'s update without its inverse field and leave that field pending', async () => {
+		const store = new SnapshotStore()
+		const calls: PersistCall[] = []
+		const persister = new BatchPersister(createAdapter(calls), store, new ActionDispatcher(store), {
+			mutationCollector: new MutationCollector(store, new ContemberSchemaMutationAdapter(oneHasOneSchema)),
+		})
+		store.setEntityData('Owner', 'owner-1', { id: 'owner-1', name: 'Owner' }, true)
+		store.setEntityData('Profile', 'profile-1', { id: 'profile-1', bio: 'Bio' }, true)
+		store.getOrCreateRelation('Owner', 'owner-1', 'profile', {
+			currentId: 'profile-1', serverId: 'profile-1', state: 'connected', serverState: 'connected', placeholderData: {},
+		})
+		store.getOrCreateRelation('Profile', 'profile-1', 'owner', {
+			currentId: 'owner-1', serverId: 'owner-1', state: 'connected', serverState: 'connected', placeholderData: {},
+		})
+
+		store.setFieldValue('Owner', 'owner-1', ['name'], 'Renamed')
+		store.setFieldValue('Profile', 'profile-1', ['bio'], 'New bio')
+		store.setRelation('Profile', 'profile-1', 'owner', { currentId: null, state: 'disconnected' })
+
+		await persister.persist('Owner', 'owner-1')
+		await persister.persist('Profile', 'profile-1')
+
+		expect(calls.map(call => [call.entityId, call.changes])).toEqual([
+			['owner-1', { name: 'Renamed', profile: { update: { bio: 'New bio' } } }],
+			['profile-1', { owner: { disconnect: true } }],
+		])
+	})
+})
