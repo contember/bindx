@@ -710,6 +710,10 @@ export class MutationCollector implements MutationDataCollector {
 						}
 						// Temp entity — generate inline create with its collected data
 						if (targetType) {
+							if (this.isCollecting(targetType, currentId)) {
+								this.deferRelationField(entityType, entityId, fieldName)
+								return null
+							}
 							const site: CreateSite = { relationType: 'hasOne', parentEntityType: entityType, parentEntityId: entityId, fieldName }
 							const shared = this.visitCreateSite(targetType, currentId, site)
 							if (shared?.kind === 'clientId') {
@@ -797,6 +801,16 @@ export class MutationCollector implements MutationDataCollector {
 		}
 	}
 
+	/** A create already being collected encloses this site, so it cannot be nested here. */
+	private isCollecting(entityType: string, entityId: string): boolean {
+		return this._collecting.has(this.entityKey(entityType, entityId))
+	}
+
+	/** The field goes out once its entity and the targets have server ids (see {@link getDeferredRelationFields}). */
+	private deferRelationField(entityType: string, entityId: string, fieldName: string): void {
+		this._deferredRelationFields.push({ entityType, entityId, fieldName })
+	}
+
 	private omittedFieldOf(parentType: string, parentId: string, fieldName: string): OmittedField | undefined {
 		const inverse = this.schemaProvider.getInverseField(parentType, fieldName)
 		return inverse === undefined ? undefined : { fieldName: inverse, parentId }
@@ -821,7 +835,7 @@ export class MutationCollector implements MutationDataCollector {
 			})
 		}
 		const pendingCount = state.plannedAdditions.size + state.plannedRemovals.size - (parentKind === undefined ? 0 : 1)
-		if (pendingCount > 0) this._deferredRelationFields.push({ entityType, entityId, fieldName: omitted.fieldName })
+		if (pendingCount > 0) this.deferRelationField(entityType, entityId, omitted.fieldName)
 	}
 
 	/**
@@ -836,7 +850,7 @@ export class MutationCollector implements MutationDataCollector {
 			this._hasOneChanges.push({ entityType, entityId, fieldName, transition: { operation: 'connect', targetId: parentId } })
 			return
 		}
-		this._deferredRelationFields.push({ entityType, entityId, fieldName })
+		this.deferRelationField(entityType, entityId, fieldName)
 	}
 
 	/**
@@ -919,6 +933,10 @@ export class MutationCollector implements MutationDataCollector {
 					continue
 				}
 				if (!targetType) continue
+				if (this.isCollecting(targetType, additionId)) {
+					this.deferRelationField(entityType, entityId, fieldName)
+					continue
+				}
 				const site: CreateSite = { relationType: 'hasMany', parentEntityType: entityType, parentEntityId: entityId, fieldName }
 				const shared = this.visitCreateSite(targetType, additionId, site)
 				if (shared) {

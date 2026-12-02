@@ -125,6 +125,41 @@ describe('reachability create detection', () => {
 		expect(createIds()).toEqual([cId, topId].sort())
 	})
 
+	test('a created owner and its created item pointing back at it stay creates in either order', () => {
+		const addFirst = (owner: string, item: string): void => {
+			store.addToHasMany('Author', owner, 'articles', item)
+			store.registerParentChild('Author', owner, 'Article', item)
+			store.setRelation('Article', item, 'author', { currentId: owner, state: 'connected' })
+			store.registerParentChild('Article', item, 'Author', owner)
+		}
+		const pointFirst = (owner: string, item: string): void => {
+			store.setRelation('Article', item, 'author', { currentId: owner, state: 'connected' })
+			store.registerParentChild('Article', item, 'Author', owner)
+			store.addToHasMany('Author', owner, 'articles', item)
+			store.registerParentChild('Author', owner, 'Article', item)
+		}
+		const pairs = [addFirst, pointFirst].map(link => {
+			const owner = store.createEntity('Author', { name: 'new' })
+			const item = store.createEntity('Article', { title: 'new' })
+			link(owner, item)
+			return [owner, item]
+		})
+
+		store.sweepUnreachableCreated()
+
+		expect(createIds()).toEqual(pairs.flat().sort())
+	})
+
+	test('a created child anchored under a detached created parent is no create', () => {
+		const parent = store.createEntity('Author', { name: 'detached' })
+		store.unregisterRootEntity('Author', parent)
+		const child = store.createEntity('Article', { title: 'new' })
+		store.addToHasMany('Author', parent, 'articles', child)
+		store.registerParentChild('Author', parent, 'Article', child)
+
+		expect(creates()).toEqual([])
+	})
+
 	test('server entity edits and deletions are unaffected by the create gate', () => {
 		store.setEntityData('Article', 'a-1', { id: 'a-1', title: 'T' }, true)
 		store.setFieldValue('Article', 'a-1', ['title'], 'Edited')

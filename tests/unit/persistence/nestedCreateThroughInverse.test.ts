@@ -127,6 +127,48 @@ describe('a create nested through the inverse side of a relation', () => {
 		expect((await persister.persistAll()).results).toEqual([])
 	})
 
+	test('should create a new parent and its new child pointing back at it once each, in any order of creating and linking', async () => {
+		const cases = [
+			{ name: 'OwnerFirstAddFirst', ownerFirst: true, addFirst: true },
+			{ name: 'OwnerFirstPointFirst', ownerFirst: true, addFirst: false },
+			{ name: 'ItemFirstAddFirst', ownerFirst: false, addFirst: true },
+			{ name: 'ItemFirstPointFirst', ownerFirst: false, addFirst: false },
+		]
+		for (const { name, ownerFirst, addFirst } of cases) {
+			const first = newSection(ownerFirst ? name : `${name}Kid`)
+			const second = newSection(ownerFirst ? `${name}Kid` : name)
+			const [owner, item] = ownerFirst ? [first, second] : [second, first]
+			const add = addToList('Section', owner, 'children', 'Section', item)
+			const point = connectRelation('Section', item, 'parent', owner, 'Section')
+			for (const action of addFirst ? [add, point] : [point, add]) dispatcher.dispatch(action)
+		}
+
+		const result = await persister.persistAll()
+
+		expect(result.results.filter(item => !item.success).map(item => item.error?.message)).toEqual([])
+		expect(calls).toHaveLength(cases.length)
+		for (const { name } of cases) expect(rowNamed(`${name}Kid`).parent).toBe(rowNamed(name).id)
+		expect(engine.rows.size).toBe(1 + 2 * cases.length)
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+
+	test('should create a child of a cycle once when it was created before the cycle', async () => {
+		const child = newSection('Child')
+		const owner = newSection('Owner')
+		const item = newSection('Item')
+		dispatcher.dispatch(addToList('Section', owner, 'children', 'Section', child))
+		dispatcher.dispatch(addToList('Section', owner, 'children', 'Section', item))
+		dispatcher.dispatch(connectRelation('Section', item, 'parent', owner, 'Section'))
+
+		const result = await persister.persistAll()
+
+		expect(result.results.filter(entry => !entry.success).map(entry => entry.error?.message)).toEqual([])
+		expect(engine.rows.size).toBe(4)
+		expect(rowNamed('Child').parent).toBe(rowNamed('Owner').id)
+		expect(rowNamed('Item').parent).toBe(rowNamed('Owner').id)
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+
 	test('should create a list item whose has-one names the list owner in the owner\'s mutation alone', async () => {
 		const item = store.createEntity('Section', { name: 'Item' })
 		dispatcher.dispatch(addToList('Website', 'website-1', 'sections', 'Section', item))

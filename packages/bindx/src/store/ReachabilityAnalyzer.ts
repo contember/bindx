@@ -58,6 +58,36 @@ export class ReachabilityAnalyzer {
 	}
 
 	/**
+	 * Whether an entity is reachable from a root only through {@link throughKey}: it has that
+	 * entity among its ancestors and no other path up to a root. Walks the live edges up from
+	 * the entity, so it visits only its ancestors.
+	 */
+	isReachableOnlyThrough(key: string, throughKey: string): boolean {
+		const visited = new Set<string>()
+		const stack = [key]
+		let passesThrough = false
+		for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+			if (visited.has(current)) continue
+			visited.add(current)
+			if (current === throughKey) {
+				passesThrough = true
+				continue
+			}
+			if (this.isSeed(current)) return false
+			const id = this.entitySnapshots.get(current)?.id
+			if (id === undefined) continue
+			for (const parentKey of this.relations.getParentKeysForChild(id)) stack.push(parentKey)
+		}
+		return passesThrough
+	}
+
+	/** Where {@link walk} starts: server entities, in-flight entities and registered top-level creates. */
+	private isSeed(key: string): boolean {
+		if (!this.entitySnapshots.has(key)) return false
+		return this.meta.existsOnServer(key) || this.meta.isPersisting(key) || this.roots.has(key)
+	}
+
+	/**
 	 * Sum of the graph-relevant mutation counters across the sub-stores the walk
 	 * reads. Monotonic, so an unchanged value means no relevant mutation happened.
 	 */
