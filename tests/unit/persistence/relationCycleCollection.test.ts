@@ -22,6 +22,7 @@ const schema: SchemaNames = {
 				id: { type: 'column' },
 				title: { type: 'column' },
 				publishedRevision: { type: 'one', entity: 'Revision' },
+				revisions: { type: 'many', entity: 'Revision', relationKind: 'manyHasMany' },
 			},
 		},
 		Revision: {
@@ -53,8 +54,9 @@ function createAdapter(calls: PersistCall[]): BackendAdapter {
 	const echoCreated = (data: Record<string, unknown>): Record<string, unknown> => {
 		createdCount++
 		const node: Record<string, unknown> = { id: `created-${createdCount}` }
+		const echo = (value: unknown): unknown => isCreateOperation(value) ? echoCreated(value.create) : value
 		for (const [key, value] of Object.entries(data)) {
-			node[key] = isCreateOperation(value) ? echoCreated(value.create) : value
+			node[key] = Array.isArray(value) ? value.map(echo) : echo(value)
 		}
 		return node
 	}
@@ -177,6 +179,46 @@ describe('relation cycles during collection', () => {
 		expect(calls).toEqual([
 			{ entityType: 'Page', entityId: 'new', changes: { title: 'New page', publishedRevision: { create: { name: 'New revision' } } } },
 			{ entityType: 'Revision', entityId: 'created-2', changes: { page: { connect: { id: 'created-1' } } } },
+		])
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+	const linkPageAndRevision = (pageId: string, revisionId: string): void => {
+		store.addToHasMany('Page', pageId, 'revisions', revisionId)
+		store.getOrCreateRelation('Revision', revisionId, 'page', {
+			currentId: pageId,
+			serverId: null,
+			state: 'connected',
+			serverState: 'disconnected',
+			placeholderData: {},
+		})
+	}
+
+	test('should create a new page listing its new revision that points back at it once, the pointer back in a follow-up', async () => {
+		const pageId = store.createEntity('Page', { title: 'New page' })
+		const revisionId = store.createEntity('Revision', { name: 'New revision' })
+		linkPageAndRevision(pageId, revisionId)
+
+		const result = await persister.persistAll()
+
+		expect(result.success).toBe(true)
+		expect(calls).toEqual([
+			{ entityType: 'Page', entityId: 'new', changes: { title: 'New page', revisions: [{ create: { name: 'New revision' }, alias: revisionId }] } },
+			{ entityType: 'Revision', entityId: 'created-2', changes: { page: { connect: { id: 'created-1' } } } },
+		])
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+
+	test('should create a new revision with its new page listing it once, the list entry in a follow-up', async () => {
+		const revisionId = store.createEntity('Revision', { name: 'New revision' })
+		const pageId = store.createEntity('Page', { title: 'New page' })
+		linkPageAndRevision(pageId, revisionId)
+
+		const result = await persister.persistAll()
+
+		expect(result.success).toBe(true)
+		expect(calls).toEqual([
+			{ entityType: 'Revision', entityId: 'new', changes: { name: 'New revision', page: { create: { title: 'New page' } } } },
+			{ entityType: 'Page', entityId: 'created-2', changes: { revisions: [{ connect: { id: 'created-1' }, alias: 'created-1' }] } },
 		])
 		expect((await persister.persistAll()).results).toEqual([])
 	})
