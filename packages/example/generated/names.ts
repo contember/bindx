@@ -6,39 +6,55 @@ export const schemaNames: BindxSchemaNames = {
 			"name": "Article",
 			"fields": {
 				"id": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Uuid"
 				},
 				"title": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"content": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Json"
 				},
 				"richContent": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Json"
 				},
 				"publishedAt": {
-					"type": "column"
+					"type": "column",
+					"columnType": "DateTime"
 				},
 				"author": {
 					"type": "one",
-					"entity": "Author"
+					"entity": "Author",
+					"nullable": true,
+					"inverse": "articles"
 				},
 				"location": {
 					"type": "one",
-					"entity": "Location"
+					"entity": "Location",
+					"nullable": true
 				},
 				"tags": {
 					"type": "many",
-					"entity": "Tag"
+					"entity": "Tag",
+					"relationKind": "manyHasMany",
+					"inverse": "articles"
 				},
 				"contentReferences": {
 					"type": "many",
-					"entity": "ContentReference"
+					"entity": "ContentReference",
+					"relationKind": "oneHasMany",
+					"nullable": true,
+					"inverse": "article"
 				},
 				"blocks": {
 					"type": "many",
-					"entity": "ArticleBlock"
+					"entity": "ArticleBlock",
+					"relationKind": "oneHasMany",
+					"nullable": true,
+					"inverse": "article"
 				}
 			},
 			"scalars": [
@@ -53,23 +69,30 @@ export const schemaNames: BindxSchemaNames = {
 			"name": "ArticleBlock",
 			"fields": {
 				"id": {
-					"type": "column"
-				},
-				"blockType": {
-					"type": "column"
-				},
-				"order": {
-					"type": "column"
-				},
-				"textContent": {
-					"type": "column"
-				},
-				"imageUrl": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Uuid"
 				},
 				"article": {
 					"type": "one",
-					"entity": "Article"
+					"entity": "Article",
+					"nullable": true,
+					"inverse": "blocks"
+				},
+				"blockType": {
+					"type": "column",
+					"columnType": "String"
+				},
+				"order": {
+					"type": "column",
+					"columnType": "Integer"
+				},
+				"textContent": {
+					"type": "column",
+					"columnType": "String"
+				},
+				"imageUrl": {
+					"type": "column",
+					"columnType": "String"
 				}
 			},
 			"scalars": [
@@ -84,20 +107,27 @@ export const schemaNames: BindxSchemaNames = {
 			"name": "Author",
 			"fields": {
 				"id": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Uuid"
 				},
 				"name": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"email": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"bio": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"articles": {
 					"type": "many",
-					"entity": "Article"
+					"entity": "Article",
+					"relationKind": "oneHasMany",
+					"nullable": true,
+					"inverse": "author"
 				}
 			},
 			"scalars": [
@@ -111,38 +141,50 @@ export const schemaNames: BindxSchemaNames = {
 			"name": "ContentReference",
 			"fields": {
 				"id": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Uuid"
 				},
 				"article": {
 					"type": "one",
-					"entity": "Article"
+					"entity": "Article",
+					"nullable": true,
+					"inverse": "contentReferences"
 				},
 				"type": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"imageUrl": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"caption": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"quoteText": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"quoteAuthor": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"embedUrl": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"embedType": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"calloutText": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"calloutVariant": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				}
 			},
 			"scalars": [
@@ -162,16 +204,20 @@ export const schemaNames: BindxSchemaNames = {
 			"name": "Location",
 			"fields": {
 				"id": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Uuid"
 				},
 				"lat": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Double"
 				},
 				"lng": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Double"
 				},
 				"label": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				}
 			},
 			"scalars": [
@@ -185,17 +231,22 @@ export const schemaNames: BindxSchemaNames = {
 			"name": "Tag",
 			"fields": {
 				"id": {
-					"type": "column"
+					"type": "column",
+					"columnType": "Uuid"
 				},
 				"name": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"color": {
-					"type": "column"
+					"type": "column",
+					"columnType": "String"
 				},
 				"articles": {
 					"type": "many",
-					"entity": "Article"
+					"entity": "Article",
+					"relationKind": "manyHasMany",
+					"inverse": "tags"
 				}
 			},
 			"scalars": [
