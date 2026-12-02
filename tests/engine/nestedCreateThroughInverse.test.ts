@@ -4,7 +4,7 @@
  * (`AuthorWithoutArticlesCreateInput`), so the third entity cannot ride inside it.
  */
 import { describe, expect, test } from 'bun:test'
-import { addToList, connectRelation, type SchemaNames } from '@contember/bindx'
+import { addToList, connectRelation, connectToList, type SchemaNames } from '@contember/bindx'
 import { createEngineSession, isEngineAvailable, query } from './engine.js'
 
 const schemaNames: SchemaNames = {
@@ -16,6 +16,7 @@ const schemaNames: SchemaNames = {
 				id: { type: 'column' },
 				title: { type: 'column' },
 				author: { type: 'one', entity: 'Author', nullable: true, inverse: 'articles' },
+				tags: { type: 'many', entity: 'Tag', relationKind: 'manyHasMany', inverse: 'articles' },
 			},
 		},
 		Author: {
@@ -25,6 +26,15 @@ const schemaNames: SchemaNames = {
 				id: { type: 'column' },
 				name: { type: 'column' },
 				articles: { type: 'many', entity: 'Article', relationKind: 'oneHasMany', inverse: 'author' },
+			},
+		},
+		Tag: {
+			name: 'Tag',
+			scalars: ['id', 'name'],
+			fields: {
+				id: { type: 'column' },
+				name: { type: 'column' },
+				articles: { type: 'many', entity: 'Article', relationKind: 'manyHasMany', inverse: 'tags' },
 			},
 		},
 	},
@@ -83,6 +93,30 @@ describe.skipIf(!isEngineAvailable)('a new has-one target with a new has-many it
 			`{ listArticle(filter: { title: { eq: "Item ${marker}" } }) { title author { name } } }`,
 		)
 		expect(listArticle).toEqual([{ title: `Item ${marker}`, author: { name: `Owner ${marker}` } }])
+		expect(mutations).toHaveLength(1)
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+	test('should create a new tag listing the article whose tags it joins in one mutation', async () => {
+		const { store, dispatcher, persister, mutations } = createEngineSession(schemaNames)
+		const marker = crypto.randomUUID()
+		const { createArticle } = await query<{ createArticle: { node: { id: string } } }>(
+			`mutation { createArticle(data: { title: "Tagged ${marker}" }) { node { id } } }`,
+		)
+		const articleId = createArticle.node.id
+		store.setEntityData('Article', articleId, { id: articleId, title: `Tagged ${marker}` }, true)
+		store.getOrCreateHasMany('Article', articleId, 'tags', [])
+		const tag = store.createEntity('Tag', { name: `Tag ${marker}` })
+		store.getOrCreateHasMany('Tag', tag, 'articles', [])
+		dispatcher.dispatch(addToList('Article', articleId, 'tags', 'Tag', tag))
+		dispatcher.dispatch(connectToList('Tag', tag, 'articles', articleId, 'Article'))
+
+		const result = await persister.persistAll()
+
+		expect(result.results.filter(item => !item.success).map(item => item.error?.message)).toEqual([])
+		const { listTag } = await query<{ listTag: { name: string; articles: { title: string }[] }[] }>(
+			`{ listTag(filter: { name: { eq: "Tag ${marker}" } }) { name articles { title } } }`,
+		)
+		expect(listTag).toEqual([{ name: `Tag ${marker}`, articles: [{ title: `Tagged ${marker}` }] }])
 		expect(mutations).toHaveLength(1)
 		expect((await persister.persistAll()).results).toEqual([])
 	})

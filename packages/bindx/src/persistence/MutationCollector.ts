@@ -539,7 +539,8 @@ export class MutationCollector implements MutationDataCollector {
 		for (const fieldName of relationFields) {
 			const relationType = this.schemaProvider.getRelationType(entityType, fieldName)
 			if (fieldName === omitted?.fieldName) {
-				this.collectOmittedRelation(entityType, entityId, fieldName, relationType, omitted.parentId)
+				if (relationType === 'hasMany') this.collectOmittedHasMany(entityType, entityId, omitted)
+				else this.collectOmittedHasOne(entityType, entityId, omitted)
 				continue
 			}
 
@@ -802,23 +803,33 @@ export class MutationCollector implements MutationDataCollector {
 	}
 
 	/**
-	 * A has-one back to the entity the create is nested in is made by the nesting itself, so it is
+	 * The parent the create is nested in joins the list through the nesting, so that addition is
 	 * recorded as sent. Anything else pending on the field is deferred.
 	 */
-	private collectOmittedRelation(
-		entityType: string,
-		entityId: string,
-		fieldName: string,
-		relationType: 'hasOne' | 'hasMany' | undefined,
-		parentId: string,
-	): void {
-		if (relationType === 'hasMany') {
-			const state = this.store.getHasMany(entityType, entityId, fieldName)
-			if (state !== undefined && (state.plannedAdditions.size > 0 || state.plannedRemovals.size > 0)) {
-				this._deferredRelationFields.push({ entityType, entityId, fieldName })
-			}
-			return
+	private collectOmittedHasMany(entityType: string, entityId: string, omitted: OmittedField): void {
+		const state = this.store.getHasMany(entityType, entityId, omitted.fieldName)
+		if (state === undefined) return
+		const parentKind = state.plannedAdditions.get(omitted.parentId)
+		if (parentKind !== undefined) {
+			this._hasManyChanges.push({
+				entityType,
+				entityId,
+				fieldName: omitted.fieldName,
+				additions: [{ itemId: omitted.parentId, kind: parentKind }],
+				removals: [],
+				joinedItemIds: [],
+			})
 		}
+		const pendingCount = state.plannedAdditions.size + state.plannedRemovals.size - (parentKind === undefined ? 0 : 1)
+		if (pendingCount > 0) this._deferredRelationFields.push({ entityType, entityId, fieldName: omitted.fieldName })
+	}
+
+	/**
+	 * A has-one back to the parent the create is nested in is made by the nesting, so it is
+	 * recorded as sent. Any other target is deferred.
+	 */
+	private collectOmittedHasOne(entityType: string, entityId: string, omitted: OmittedField): void {
+		const { fieldName, parentId } = omitted
 		const state = this.store.getRelation(entityType, entityId, fieldName)
 		if (state === undefined || state.state !== 'connected' || state.currentId === state.serverId) return
 		if (state.currentId === parentId) {
