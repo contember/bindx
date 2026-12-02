@@ -127,6 +127,26 @@ describe('a create nested through the inverse side of a relation', () => {
 		expect((await persister.persistAll()).results).toEqual([])
 	})
 
+	test('should create a new parent and its new child pointing back at it in one call, in either order', async () => {
+		const addFirst = newSection('AddFirst')
+		const addFirstKid = newSection('AddFirstKid')
+		dispatcher.dispatch(addToList('Section', addFirst, 'children', 'Section', addFirstKid))
+		dispatcher.dispatch(connectRelation('Section', addFirstKid, 'parent', addFirst, 'Section'))
+		const pointFirst = newSection('PointFirst')
+		const pointFirstKid = newSection('PointFirstKid')
+		dispatcher.dispatch(connectRelation('Section', pointFirstKid, 'parent', pointFirst, 'Section'))
+		dispatcher.dispatch(addToList('Section', pointFirst, 'children', 'Section', pointFirstKid))
+
+		const result = await persister.persistAll()
+
+		expect(result.results.filter(item => !item.success).map(item => item.error?.message)).toEqual([])
+		expect(calls).toHaveLength(2)
+		expect(rowNamed('AddFirstKid').parent).toBe(rowNamed('AddFirst').id)
+		expect(rowNamed('PointFirstKid').parent).toBe(rowNamed('PointFirst').id)
+		expect(engine.rows.size).toBe(5)
+		expect((await persister.persistAll()).results).toEqual([])
+	})
+
 	test('should create a list item whose has-one names the list owner in the owner\'s mutation alone', async () => {
 		const item = store.createEntity('Section', { name: 'Item' })
 		dispatcher.dispatch(addToList('Website', 'website-1', 'sections', 'Section', item))

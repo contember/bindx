@@ -20,6 +20,7 @@ import { type ContemberMutationResult } from '../errors/pathMapper.js'
 import { resolveAllErrors } from '../errors/errorPathResolver.js'
 import { createServerError } from '../errors/types.js'
 import { type DeferredRelationField, MutationCollector } from './MutationCollector.js'
+import { selectSentAlone } from './selectSentAlone.js'
 import { type SharedCreate, SharedCreateError } from './sharedCreates.js'
 import { ClientPrimaryOrderError, orderClientPrimaryCreates } from './orderClientPrimaryCreates.js'
 import type { EntityPersistedEvent, EntityPersistFailedEvent, EntityPersistingEvent } from '../events/types.js'
@@ -644,10 +645,8 @@ export class BatchPersister {
 		collector.setVetoedEntityKeys(vetoedEntityKeys)
 		const collected = this.collectMutations(entities, scope, collector)
 
-		// A create nested in another entity's mutation is not sent on its own. The others are
-		// collected again alone, so the session holds only what the sent mutations carry.
-		const nestedAnywhere = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
-		const sentAlone = entities.filter(entity => !(entity.changeType === 'create' && nestedAnywhere.has(entityIdentityKey(entity.entityType, entity.entityId))))
+		// The entities sent alone are collected again, so the session holds only what the sent mutations carry.
+		const sentAlone = selectSentAlone(entities, collector.getCollectedNestedCreates())
 		if (sentAlone.length === entities.length) {
 			return { mutations: orderClientPrimaryCreates(collected, collector.getClientPrimaryKeys()), deferred: [] }
 		}
@@ -655,9 +654,10 @@ export class BatchPersister {
 		const mutations = this.collectMutations(sentAlone, scope, collector)
 		const nestedInSent = new Set(collector.getNestedEntities().map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
 		// Nested only in a create that is itself nested through the field Contember leaves out: it waits for its parent's id.
+		const sentAloneKeys = new Set(sentAlone.map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
 		const deferred = entities.filter(entity => {
 			const key = entityIdentityKey(entity.entityType, entity.entityId)
-			return entity.changeType === 'create' && nestedAnywhere.has(key) && !nestedInSent.has(key)
+			return !sentAloneKeys.has(key) && !nestedInSent.has(key)
 		})
 		return { mutations: orderClientPrimaryCreates(mutations, collector.getClientPrimaryKeys()), deferred }
 	}
