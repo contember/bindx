@@ -1355,6 +1355,8 @@ export class BatchPersister {
 	 * Drops the entities whose rows a confirmed parent mutation deleted through a
 	 * nested `delete`, the way a top-level delete already does — otherwise the
 	 * snapshot lingers and the next save writes a row that is gone (issue #91).
+	 * A row deleted through a has-many sends its own has-one deletes in the same
+	 * mutation, so their targets go too.
 	 */
 	private purgeChildrenDeletedByParent(execution: PersistExecution, ownerKeys: ReadonlySet<string>): void {
 		const targets = targetEntityTypesByRelation(execution)
@@ -1363,16 +1365,18 @@ export class BatchPersister {
 			const targetType = targets.get(relationIdentityKey(entityType, entityId, fieldName))
 			if (targetType) deleted.add(entityIdentityKey(targetType, childId))
 		}
-		for (const change of execution.hasOneChanges) {
-			if (!ownerKeys.has(entityIdentityKey(change.entityType, change.entityId))) continue
-			if (change.transition.operation !== 'delete') continue
-			collect(change.entityType, change.entityId, change.fieldName, change.transition.targetId)
-		}
 		for (const change of execution.hasManyChanges) {
 			if (!ownerKeys.has(entityIdentityKey(change.entityType, change.entityId))) continue
 			for (const removal of change.removals) {
 				if (removal.type === 'delete') collect(change.entityType, change.entityId, change.fieldName, removal.itemId)
 			}
+		}
+		const deletedRows = new Set(deleted)
+		for (const change of execution.hasOneChanges) {
+			const ownerKey = entityIdentityKey(change.entityType, change.entityId)
+			if (!ownerKeys.has(ownerKey) && !deletedRows.has(ownerKey)) continue
+			if (change.transition.operation !== 'delete') continue
+			collect(change.entityType, change.entityId, change.fieldName, change.transition.targetId)
 		}
 		for (const key of deleted) {
 			const child = splitExecutionKey(key)

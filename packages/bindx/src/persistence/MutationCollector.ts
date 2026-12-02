@@ -823,7 +823,7 @@ export class MutationCollector implements MutationDataCollector {
 					continue
 				}
 				const released = targetType ? this.collectDeletesOfDeletedRow(targetType, removedId) : null
-				if (released) operations.push({ update: { by: { id: removedId }, data: released } })
+				if (released) operations.push({ update: { by: { id: removedId }, data: released }, alias: removedId })
 				operations.push({ delete: { id: removedId }, alias: removedId })
 				removals.push({ itemId: removedId, type: 'delete' })
 			} else {
