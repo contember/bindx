@@ -1981,8 +1981,10 @@ function splitExecutionKey(key: string): { entityType: string; entityId: string 
 	}
 }
 
-/** A shared entity is created at one site only; the other lists reach it through its owner link or a connect. */
-/** A create of this persist, nested or top-level (a cycle member sent alone), that the server confirmed. */
+/**
+ * A create of this persist, nested or top-level (a cycle member sent alone), that the server confirmed.
+ * A shared entity is created at one site only; the other lists reach it through its owner link or a connect.
+ */
 function isConfirmedCreate(execution: PersistExecution, confirmedCreates: ReadonlySet<string>, itemId: string): boolean {
 	const created = execution.nestedCreates.find(item => item.entityId === itemId)
 		?? execution.entities.find(item => item.operation === 'create' && item.entityId === itemId)

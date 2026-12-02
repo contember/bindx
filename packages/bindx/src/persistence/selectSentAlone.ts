@@ -16,6 +16,7 @@ interface NestingGraph {
  */
 export function selectSentAlone(entities: readonly DirtyEntity[], nestedCreates: readonly CollectedNestedCreate[]): DirtyEntity[] {
 	const graph = nestingGraphOf(nestedCreates)
+	const entityKeys = new Set(entities.map(entity => entityIdentityKey(entity.entityType, entity.entityId)))
 	const sentAlone = new Set<string>()
 	const reached = new Set<string>()
 	for (const entity of entities) {
@@ -27,7 +28,9 @@ export function selectSentAlone(entities: readonly DirtyEntity[], nestedCreates:
 	for (const entity of entities) {
 		const key = entityIdentityKey(entity.entityType, entity.entityId)
 		if (reached.has(key)) continue
-		const member = cycleMemberAbove(graph, key, reached)
+		const above = cycleMemberAbove(graph, key, reached)
+		// A cycle outside the persisted entities cannot be sent; the create itself goes instead.
+		const member = entityKeys.has(above) ? above : key
 		sentAlone.add(member)
 		markReached(graph, member, reached)
 	}
