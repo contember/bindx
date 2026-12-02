@@ -393,6 +393,19 @@ export class MutationCollector implements MutationDataCollector {
 		entityType: string,
 		entityId: string,
 	): Record<string, unknown> | null {
+		return this.collectEntityUpdate(entityType, entityId, undefined)
+	}
+
+	/**
+	 * `omittedField` is the target-side field of the relation the entity is nested through:
+	 * Contember types that nested input without it (`…Without<Field>UpdateInput`). Its changes
+	 * stay pending for the target's own persist (or `persistAll`).
+	 */
+	private collectEntityUpdate(
+		entityType: string,
+		entityId: string,
+		omittedField: string | undefined,
+	): Record<string, unknown> | null {
 		const snapshot = this.store.getEntitySnapshot(entityType, entityId)
 		if (!snapshot) {
 			return null
@@ -420,7 +433,7 @@ export class MutationCollector implements MutationDataCollector {
 			this.materializeForUpdate(entityType, entityId)
 
 			// Collect relation changes
-			this.collectRelationChanges(entityType, entityId, mutation)
+			this.collectRelationChanges(entityType, entityId, omittedField, mutation)
 
 			return Object.keys(mutation).length > 0 ? mutation : null
 		} finally {
@@ -602,11 +615,13 @@ export class MutationCollector implements MutationDataCollector {
 	private collectRelationChanges(
 		entityType: string,
 		entityId: string,
+		omittedField: string | undefined,
 		mutation: Record<string, unknown>,
 	): void {
 		const relationFields = this.schemaProvider.getRelationFields(entityType)
 
 		for (const fieldName of relationFields) {
+			if (fieldName === omittedField) continue
 			const relationType = this.schemaProvider.getRelationType(entityType, fieldName)
 
 			if (relationType === 'hasOne') {
@@ -688,7 +703,8 @@ export class MutationCollector implements MutationDataCollector {
 					}
 					// Same entity - check if we need to update it
 					if (targetType) {
-						const nestedChanges = this.collectUpdateData(targetType, currentId)
+						const inverseField = this.schemaProvider.getInverseField(entityType, fieldName)
+						const nestedChanges = this.collectEntityUpdate(targetType, currentId, inverseField)
 						if (nestedChanges) {
 							this._nestedUpdates.push({
 								parentEntityType: entityType,
