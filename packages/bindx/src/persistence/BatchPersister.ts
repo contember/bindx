@@ -1026,6 +1026,7 @@ export class BatchPersister {
 			const resolvedNested = this.resolveNestedResults(execution, mutation, mutationResult, { persistedEarlier: persistedSoFar, editedInFlight })
 			const nestedUpdates = this.expectedNestedUpdates(execution, mutation)
 			const involved = [entity, ...resolvedNested.entities, ...nestedUpdates]
+			if (entity.operation === 'create') confirmedCreates.add(entityIdentityKey(entity.entityType, entity.entityId))
 			for (const [key, persistedId] of resolvedNested.persistedIds) {
 				confirmedCreates.add(key)
 				persistedSoFar.set(key, persistedId)
@@ -1981,9 +1982,11 @@ function splitExecutionKey(key: string): { entityType: string; entityId: string 
 }
 
 /** A shared entity is created at one site only; the other lists reach it through its owner link or a connect. */
+/** A create of this persist, nested or top-level (a cycle member sent alone), that the server confirmed. */
 function isConfirmedCreate(execution: PersistExecution, confirmedCreates: ReadonlySet<string>, itemId: string): boolean {
-	const descriptor = execution.nestedCreates.find(item => item.entityId === itemId)
-	return descriptor !== undefined && confirmedCreates.has(entityIdentityKey(descriptor.entityType, descriptor.entityId))
+	const created = execution.nestedCreates.find(item => item.entityId === itemId)
+		?? execution.entities.find(item => item.operation === 'create' && item.entityId === itemId)
+	return created !== undefined && confirmedCreates.has(entityIdentityKey(created.entityType, created.entityId))
 }
 
 function membershipKey(change: { readonly entityType: string; readonly entityId: string; readonly fieldName: string }, itemId: string): string {

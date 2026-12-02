@@ -120,22 +120,27 @@ describe.skipIf(!isEngineAvailable)('a new has-one target with a new has-many it
 		expect(mutations).toHaveLength(1)
 		expect((await persister.persistAll()).results).toEqual([])
 	})
-	test('should persist a new author with a new article whose author points back at it', async () => {
-		const { store, dispatcher, persister, mutations } = createEngineSession(schemaNames)
-		const marker = crypto.randomUUID()
-		const author = store.createEntity('Author', { name: `Owner ${marker}` })
-		const article = store.createEntity('Article', { title: `Item ${marker}` })
-		dispatcher.dispatch(addToList('Author', author, 'articles', 'Article', article))
-		dispatcher.dispatch(connectRelation('Article', article, 'author', author, 'Author'))
+	for (const authorFirst of [true, false]) {
+		test(`should persist a new author with a new article whose author points back at it, ${authorFirst ? 'author' : 'article'} created first`, async () => {
+			const { store, dispatcher, persister, mutations } = createEngineSession(schemaNames)
+			const marker = crypto.randomUUID()
+			const createAuthor = (): string => store.createEntity('Author', { name: `Owner ${marker}` })
+			const createArticle = (): string => store.createEntity('Article', { title: `Item ${marker}` })
+			const first = authorFirst ? createAuthor() : createArticle()
+			const second = authorFirst ? createArticle() : createAuthor()
+			const [author, article] = authorFirst ? [first, second] : [second, first]
+			dispatcher.dispatch(addToList('Author', author, 'articles', 'Article', article))
+			dispatcher.dispatch(connectRelation('Article', article, 'author', author, 'Author'))
 
-		const result = await persister.persistAll()
+			const result = await persister.persistAll()
 
-		expect(result.results.filter(item => !item.success).map(item => item.error?.message)).toEqual([])
-		const { listAuthor } = await query<{ listAuthor: AuthorRow[] }>(
-			`{ listAuthor(filter: { name: { eq: "Owner ${marker}" } }) { name articles { title } } }`,
-		)
-		expect(listAuthor).toEqual([{ name: `Owner ${marker}`, articles: [{ title: `Item ${marker}` }] }])
-		expect(mutations).toHaveLength(1)
-		expect((await persister.persistAll()).results).toEqual([])
-	})
+			expect(result.results.filter(item => !item.success).map(item => item.error?.message)).toEqual([])
+			const { listAuthor } = await query<{ listAuthor: AuthorRow[] }>(
+				`{ listAuthor(filter: { name: { eq: "Owner ${marker}" } }) { name articles { title } } }`,
+			)
+			expect(listAuthor).toEqual([{ name: `Owner ${marker}`, articles: [{ title: `Item ${marker}` }] }])
+			expect(mutations).toHaveLength(1)
+			expect((await persister.persistAll()).results).toEqual([])
+		})
+	}
 })
