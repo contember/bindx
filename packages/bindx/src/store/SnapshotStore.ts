@@ -1157,9 +1157,14 @@ export class SnapshotStore implements SnapshotVersionBumper, JournalTarget {
 	 *
 	 * Callers (handles, the action dispatcher) keep calling this on connect so the
 	 * root-unregister stays centralized in one place.
+	 *
+	 * A parent reachable only through the child closes a cycle of creates (a new item
+	 * whose has-one points back at its new owner); the child then stays a root.
 	 */
 	registerParentChild(parentType: string, parentId: string, childType: string, childId: string): void {
 		const childKey = this.getEntityKey(childType, childId)
+		if (!this.roots.has(childKey)) return
+		if (!this.reachability.isReachableWithout(this.getEntityKey(parentType, parentId), childKey)) return
 		// Capture the child's root membership before it is dropped, so undoing the
 		// connect/add that anchored it restores it as a reachable create.
 		this.recordExistingEntity(childKey)

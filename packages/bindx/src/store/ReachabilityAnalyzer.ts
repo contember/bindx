@@ -58,6 +58,30 @@ export class ReachabilityAnalyzer {
 	}
 
 	/**
+	 * Whether an entity is reachable from a root without passing through {@link excludedKey}.
+	 * Walks the live edges up from the entity, so it visits only its ancestors.
+	 */
+	isReachableWithout(key: string, excludedKey: string): boolean {
+		const visited = new Set<string>([excludedKey])
+		const stack = [key]
+		while (stack.length > 0) {
+			const current = stack.pop()!
+			if (visited.has(current)) continue
+			visited.add(current)
+			if (this.isSeed(current)) return true
+			const id = this.entitySnapshots.get(current)?.id
+			if (id === undefined) continue
+			for (const parentKey of this.relations.getParentKeysForChild(id)) stack.push(parentKey)
+		}
+		return false
+	}
+
+	/** A walk starts at server entities, in-flight entities and registered top-level creates. */
+	private isSeed(key: string): boolean {
+		return this.meta.existsOnServer(key) || this.meta.isPersisting(key) || (this.roots.has(key) && this.entitySnapshots.has(key))
+	}
+
+	/**
 	 * Sum of the graph-relevant mutation counters across the sub-stores the walk
 	 * reads. Monotonic, so an unchanged value means no relevant mutation happened.
 	 */
