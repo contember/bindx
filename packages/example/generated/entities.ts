@@ -4,7 +4,7 @@ export type JSONValue = JSONPrimitive | JSONObject | JSONArray
 export type JSONObject = { readonly [K in string]?: JSONValue }
 export type JSONArray = readonly JSONValue[]
 
-export interface Article {
+export type Article = {
 		id: string
 		title: string
 		content: JSONValue | null
@@ -17,7 +17,7 @@ export interface Article {
 		blocks: ArticleBlock[]
 }
 
-export interface ArticleBlock {
+export type ArticleBlock = {
 		id: string
 		blockType: string
 		order: number
@@ -26,7 +26,7 @@ export interface ArticleBlock {
 		article: Article
 }
 
-export interface Author {
+export type Author = {
 		id: string
 		name: string
 		email: string | null
@@ -34,7 +34,7 @@ export interface Author {
 		articles: Article[]
 }
 
-export interface ContentReference {
+export type ContentReference = {
 		id: string
 		type: string
 		imageUrl: string | null
@@ -48,14 +48,14 @@ export interface ContentReference {
 		article: Article
 }
 
-export interface Location {
+export type Location = {
 		id: string
 		lat: number | null
 		lng: number | null
 		label: string | null
 }
 
-export interface Tag {
+export type Tag = {
 		id: string
 		name: string
 		color: string | null

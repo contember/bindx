@@ -19,6 +19,7 @@ export class EnumTypeSchemaGenerator {
 			code += `export const ${enumName}Values = [${values.map(v => `'${v}'`).join(', ')}] as const\n`
 		}
 
-		return code
+		// `index.ts` re-exports this file, which must stay a module without any enum.
+		return code === '' ? 'export {}\n' : code
 	}
 }
