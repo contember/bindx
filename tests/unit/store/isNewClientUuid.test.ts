@@ -8,6 +8,7 @@ import {
 	BatchPersister,
 	ContemberSchemaMutationAdapter,
 	EntityHandle,
+	HasManyListHandle,
 	MutationCollector,
 	SchemaRegistry,
 	SnapshotStore,
@@ -26,6 +27,14 @@ const schema: SchemaNames = {
 			fields: {
 				id: { type: 'column' },
 				title: { type: 'column' },
+			},
+		},
+		Author: {
+			name: 'Author',
+			scalars: ['id'],
+			fields: {
+				id: { type: 'column' },
+				articles: { type: 'many', entity: 'Article' },
 			},
 		},
 	},
@@ -69,6 +78,22 @@ describe('isNewEntity with a caller-provided id', () => {
 
 		expect(handle.$isNew).toBe(true)
 		expect(handle.$persistedId).toBeNull()
+	})
+
+	test('an item added to a has-many with a client UUID is new', () => {
+		const store = new SnapshotStore()
+		const dispatcher = new ActionDispatcher(store)
+		const registry = new SchemaRegistry(schemaNamesToDef(schema))
+		store.setEntityData('Author', 'author-1', { id: 'author-1' }, true)
+		store.getOrCreateHasMany('Author', 'author-1', 'articles', [])
+		const articles = HasManyListHandle.create<{ id: string }>('Author', 'author-1', 'articles', 'Article', store, dispatcher, registry)
+
+		const id = articles.add({ id: CLIENT_ID })
+		const item = EntityHandle.create(id, 'Article', store, dispatcher, registry)
+
+		expect(id).toBe(CLIENT_ID)
+		expect(item.$isNew).toBe(true)
+		expect(item.$persistedId).toBeNull()
 	})
 
 	test('it stops being new once the create succeeds', async () => {

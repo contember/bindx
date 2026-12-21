@@ -1,6 +1,6 @@
 import { useRef, useEffect, useMemo, useCallback } from 'react'
 import type { EntityDef, EntityAccessor, SelectionInput, SelectionMeta, FieldError, SchemaRegistry, CommonEntity, EntityForRoles, RoleNames } from '@contember/bindx'
-import { EntityHandle, isTempId, resolveSelectionMeta, buildQueryFromSelection, createLoadError } from '@contember/bindx'
+import { EntityHandle, resolveSelectionMeta, buildQueryFromSelection, createLoadError } from '@contember/bindx'
 import { useBindxContext, useSchemaRegistry } from './BackendAdapterContext.js'
 import { useStoreSubscription } from './useStoreSubscription.js'
 import { ItemAccessorCache } from './ItemAccessorCache.js'
@@ -302,8 +302,7 @@ export function useEntityList(
 
 	const removeItem = useCallback(
 		(key: string): void => {
-			const isNewEntity = isTempId(key) && !store.existsOnServer(entityType, key)
-			if (isNewEntity) {
+			if (store.isNewEntity(entityType, key)) {
 				store.removeEntity(entityType, key)
 			} else {
 				store.scheduleForDeletion(entityType, key)
@@ -342,7 +341,7 @@ export function useEntityList(
 		return () => {
 			let unrooted = false
 			for (const item of listStateRef.current.items) {
-				if (isTempId(item.id) && !store.getPersistedId(entityType, item.id)) {
+				if (store.isNewEntity(entityType, item.id)) {
 					store.unregisterRootEntity(entityType, item.id)
 					unrooted = true
 				}
