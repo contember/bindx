@@ -55,7 +55,7 @@ export const listHtmlDeserializerFactory = ({ getListElementProperties = default
 							children: group.map(item => {
 								return {
 									type: listItemElementType,
-									children: deserializer.deserializeBlocks(
+									children: deserializer.deserializeBlockChildren(
 										EditorPasteUtils.wordPasteListItemContent(item.childNodes),
 										cumulativeTextAttrs,
 									),
