@@ -545,12 +545,24 @@ export class SnapshotStore implements SnapshotVersionBumper, JournalTarget {
 		this.notifyEntitySubscribers(`${entityType}:${persistedId}`)
 	}
 
+	/** The persisted id for an entity, or null while the server has not confirmed it. */
 	getPersistedId(entityType: string, id: string): string | null {
+		if (this.isUnconfirmedCreate(entityType, id)) return null
 		return this.rekeyOrchestrator.getPersistedId(entityType, id)
 	}
 
+	/** Whether an entity has not been persisted yet, whatever shape its id has. */
 	isNewEntity(entityType: string, id: string): boolean {
-		return this.rekeyOrchestrator.isNewEntity(entityType, id)
+		return this.isUnconfirmedCreate(entityType, id) || this.rekeyOrchestrator.isNewEntity(entityType, id)
+	}
+
+	/**
+	 * A local entity the server does not know: the same rule persistence uses to emit a
+	 * `create`, so a caller-provided id (a client UUID) is new until the create succeeds.
+	 */
+	private isUnconfirmedCreate(entityType: string, id: string): boolean {
+		const key = this.getEntityKey(entityType, id)
+		return this.entitySnapshots.has(key) && !this.meta.existsOnServer(key)
 	}
 
 	// ==================== Has-Many State (delegated to RelationStore) ====================

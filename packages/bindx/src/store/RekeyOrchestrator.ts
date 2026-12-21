@@ -76,14 +76,17 @@ export class RekeyOrchestrator {
 		return this.tempToPersisted.get(`${entityType}:${id}`) ?? id
 	}
 
-	/** The persisted id for an entity, or null if it has none yet. */
+	/**
+	 * The persisted id judged by identity alone. A caller-provided id passes as
+	 * persisted here; SnapshotStore first rules out a local create the server has not confirmed.
+	 */
 	getPersistedId(entityType: string, id: string): string | null {
 		if (isPlaceholderId(id)) return null
 		if (isPersistedId(id)) return id
 		return this.tempToPersisted.get(`${entityType}:${id}`) ?? null
 	}
 
-	/** Whether an entity has never been persisted (no server-assigned id yet). */
+	/** Whether an entity has no server-assigned id yet, judged by identity alone (see {@link getPersistedId}). */
 	isNewEntity(entityType: string, id: string): boolean {
 		if (isPlaceholderId(id)) return true
 		if (isPersistedId(id)) return false
