@@ -118,6 +118,15 @@ export class HtmlDeserializer {
 		return result.elements
 	}
 
+	/**
+	 * The children of a deserialized block element. A Slate element needs at least one
+	 * child, so a block whose content yields nothing (`<p></p>`, `<p><img></p>`) gets an empty text leaf.
+	 */
+	deserializeBlockChildren(list: NodeList | Node[], cumulativeTextAttrs: TextAttrs): Descendant[] {
+		const children = this.deserializeBlocks(Array.from(list), cumulativeTextAttrs)
+		return children.length > 0 ? children : [{ text: '' }]
+	}
+
 	private deserializeTextNode(node: Node, cumulativeTextAttrs: TextAttrs): Descendant[] | null {
 		if (node.nodeType === Node.TEXT_NODE) {
 			const text = node.textContent ?? ''
@@ -167,7 +176,7 @@ export class HtmlDeserializer {
 			return []
 		}
 		const next: HtmlDeserializerNextCallback = (list, cta) =>
-			this.deserializeBlocks(Array.from(list), { ...cumulativeTextAttrs, ...cta })
+			this.deserializeBlockChildren(list, { ...cumulativeTextAttrs, ...cta })
 
 		for (const plugin of this.plugins) {
 			const result = plugin.processBlockPaste?.({ element, next, cumulativeTextAttrs, deserializer: this }) ?? null
