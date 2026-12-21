@@ -31,10 +31,10 @@ const deserialize = (html: string): Descendant[] => {
 	return buildEditor().htmlDeserializer.deserializeBlocks(Array.from(doc.body.childNodes), {})
 }
 
-const pasteHtml = (html: string): Editor => {
+const pasteHtml = (html: string, into: string = 'A'): Editor => {
 	const editor = buildEditor()
-	editor.children = [{ type: paragraphElementType, children: [{ text: 'A' }] }]
-	Transforms.select(editor, { path: [0, 0], offset: 1 })
+	editor.children = [{ type: paragraphElementType, children: [{ text: into }] }]
+	Transforms.select(editor, { path: [0, 0], offset: into.length })
 	editor.insertData({ getData: (type: string) => (type === 'text/html' ? html : '') } as DataTransfer)
 	return editor
 }
@@ -78,6 +78,12 @@ describe('paste of a block without text', () => {
 	test('pasting empty blocks does not throw', () => {
 		for (const html of ['<p></p>', '<h2></h2>', '<ul><li></li></ul>', '<table><tr><td></td></tr></table>']) {
 			expect(() => pasteHtml(html)).not.toThrow()
+		}
+	})
+
+	test('pasting a list item that holds only an empty list or table does not throw', () => {
+		for (const html of ['<ul><li><ul></ul></li></ul>', '<ul><li><table></table></li></ul>']) {
+			expect(() => pasteHtml(html, '')).not.toThrow()
 		}
 	})
 })

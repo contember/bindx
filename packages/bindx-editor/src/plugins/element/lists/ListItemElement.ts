@@ -34,7 +34,8 @@ export const listItemElementPlugin = ({ render }: { render: ElementRenderer<List
 			})
 			return preventDefault()
 		}
-		if (element.children.every(it => isListItemElement(it))) {
+		// A list item emptied by normalization falls through: Slate gives it an empty text leaf.
+		if (element.children.length > 0 && element.children.every(it => isListItemElement(it))) {
 			Transforms.unwrapNodes(editor, {
 				at: path,
 			})
